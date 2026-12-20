@@ -4,6 +4,7 @@ import tailwindcss from '@tailwindcss/vite';
 import { localCalendarBridgePlugin } from './vite-plugins/localCalendar.ts';
 
 export default defineConfig({
+  base: './',
   plugins: [react(), tailwindcss(), localCalendarBridgePlugin()],
   test: {
     environment: 'jsdom',
