@@ -1,0 +1,431 @@
+import { openDB, type DBSchema, type IDBPDatabase } from 'idb';
+import {
+  DEFAULT_APP_SETTINGS,
+  type AppSettings,
+  type CalendarEventItem,
+  type ProblemRecord,
+} from '../types/models';
+
+export const DEFAULT_DB_NAME = 'dsa-tracker-db';
+export const DB_VERSION = 1;
+
+const SETTINGS_RECORD_KEY = 'app';
+
+interface StoredSettingsRecord extends AppSettings {
+  key: typeof SETTINGS_RECORD_KEY;
+}
+
+export interface DsaTrackerDBSchema extends DBSchema {
+  problems: {
+    key: string;
+    value: ProblemRecord;
+    indexes: {
+      'by-leetcodeNumber': number;
+      'by-nextRevisionDate': string;
+      'by-dateSolved': string;
+      'by-updatedAt': string;
+    };
+  };
+  calendarEvents: {
+    key: string;
+    value: CalendarEventItem;
+    indexes: {
+      'by-start': string;
+      'by-source': CalendarEventItem['source'];
+    };
+  };
+  settings: {
+    key: string;
+    value: StoredSettingsRecord;
+  };
+}
+
+export interface DuplicateProblemQuery {
+  excludeId?: string;
+  leetcodeNumber?: number;
+  slug?: string;
+  url?: string;
+  title?: string;
+}
+
+export type DuplicateMatchReason = 'leetcodeNumber' | 'slug' | 'url' | 'title';
+
+export interface DuplicateMatchResult {
+  problem: ProblemRecord;
+  matchedBy: DuplicateMatchReason;
+}
+
+export interface SaveCalendarEventsOptions {
+  dbName?: string;
+  replace?: boolean;
+  replaceSource?: CalendarEventItem['source'];
+}
+
+const dbCache = new Map<string, Promise<IDBPDatabase<DsaTrackerDBSchema>>>();
+
+export function openTrackerDb(
+  dbName: string = DEFAULT_DB_NAME,
+): Promise<IDBPDatabase<DsaTrackerDBSchema>> {
+  const existing = dbCache.get(dbName);
+  if (existing) {
+    return existing;
+  }
+
+  const connection = openDB<DsaTrackerDBSchema>(dbName, DB_VERSION, {
+    upgrade(db) {
+      if (!db.objectStoreNames.contains('problems')) {
+        const problemStore = db.createObjectStore('problems', { keyPath: 'id' });
+        problemStore.createIndex('by-leetcodeNumber', 'leetcodeNumber', { unique: false });
+        problemStore.createIndex('by-nextRevisionDate', 'nextRevisionDate', { unique: false });
+        problemStore.createIndex('by-dateSolved', 'dateSolved', { unique: false });
+        problemStore.createIndex('by-updatedAt', 'updatedAt', { unique: false });
+      }
+
+      if (!db.objectStoreNames.contains('calendarEvents')) {
+        const calendarStore = db.createObjectStore('calendarEvents', { keyPath: 'id' });
+        calendarStore.createIndex('by-start', 'start', { unique: false });
+        calendarStore.createIndex('by-source', 'source', { unique: false });
+      }
+
+      if (!db.objectStoreNames.contains('settings')) {
+        db.createObjectStore('settings', { keyPath: 'key' });
+      }
+    },
+    terminated() {
+      dbCache.delete(dbName);
+    },
+  });
+
+  connection.catch(() => {
+    dbCache.delete(dbName);
+  });
+
+  dbCache.set(dbName, connection);
+  return connection;
+}
+
+export async function closeTrackerDb(dbName: string = DEFAULT_DB_NAME): Promise<void> {
+  const existing = dbCache.get(dbName);
+  if (!existing) {
+    return;
+  }
+  dbCache.delete(dbName);
+  try {
+    const db = await existing;
+    db.close();
+  } catch {
+    // Connection failed to open; nothing left to close.
+  }
+}
+
+export function extractLeetCodeSlugFromUrl(rawUrl?: string): string | undefined {
+  if (!rawUrl) {
+    return undefined;
+  }
+  const trimmed = rawUrl.trim();
+  if (!trimmed) {
+    return undefined;
+  }
+  const match = trimmed.match(/leetcode\.com\/problems\/([a-z0-9-]+)/i);
+  return match?.[1]?.toLowerCase();
+}
+
+export function normalizeSlug(rawSlug?: string): string | undefined {
+  if (!rawSlug) {
+    return undefined;
+  }
+  const normalized = rawSlug
+    .trim()
+    .toLowerCase()
+    .replace(/^\/+|\/+$/g, '');
+  return normalized.length > 0 ? normalized : undefined;
+}
+
+export function normalizeProblemUrl(rawUrl?: string): string | undefined {
+  if (!rawUrl) {
+    return undefined;
+  }
+  const trimmed = rawUrl.trim();
+  if (!trimmed) {
+    return undefined;
+  }
+
+  const candidate = /^https?:\/\//i.test(trimmed) ? trimmed : `https://${trimmed}`;
+  try {
+    const parsed = new URL(candidate);
+    const host = parsed.hostname.toLowerCase().replace(/^www\./, '');
+    let pathname = parsed.pathname.toLowerCase().replace(/\/+$/, '');
+
+    if (host === 'leetcode.com') {
+      const lcMatch = pathname.match(/^\/problems\/([a-z0-9-]+)/);
+      if (lcMatch) {
+        return `leetcode.com/problems/${lcMatch[1]}`;
+      }
+    }
+
+    const search = parsed.search ? parsed.search.toLowerCase() : '';
+    return `${host}${pathname}${search}`;
+  } catch {
+    const fallback = trimmed.toLowerCase().replace(/\/+$/, '');
+    return fallback.length > 0 ? fallback : undefined;
+  }
+}
+
+export function normalizeProblemTitle(rawTitle?: string): string | undefined {
+  if (!rawTitle) {
+    return undefined;
+  }
+  let normalized = rawTitle
+    .trim()
+    .toLowerCase()
+    .replace(/[–—]/g, '-')
+    .replace(/\s+/g, ' ');
+
+  if (!normalized) {
+    return undefined;
+  }
+
+  const strippedPrefix = normalized.replace(
+    /^(?:(?:lc\s*[:#-]?\s*#?\d+|#\d+)\s*(?:[.:·-]\s*|\s+)|\d+\s*[.:·-]\s*)/i,
+    '',
+  );
+  if (strippedPrefix.trim().length > 0) {
+    normalized = strippedPrefix.trim();
+  }
+
+  return normalized.length > 0 ? normalized : undefined;
+}
+
+export function matchDuplicateProblem(
+  problems: readonly ProblemRecord[],
+  query: DuplicateProblemQuery,
+): DuplicateMatchResult | undefined {
+  const candidates = query.excludeId
+    ? problems.filter((p) => p.id !== query.excludeId)
+    : problems;
+
+  if (
+    typeof query.leetcodeNumber === 'number' &&
+    Number.isInteger(query.leetcodeNumber) &&
+    query.leetcodeNumber > 0
+  ) {
+    const match = candidates.find((p) => p.leetcodeNumber === query.leetcodeNumber);
+    if (match) {
+      return { problem: match, matchedBy: 'leetcodeNumber' };
+    }
+  }
+
+  const targetSlug =
+    normalizeSlug(query.slug) ?? extractLeetCodeSlugFromUrl(query.url);
+  if (targetSlug) {
+    const match = candidates.find((p) => {
+      const existingSlug =
+        normalizeSlug(p.slug) ?? extractLeetCodeSlugFromUrl(p.url);
+      return existingSlug === targetSlug;
+    });
+    if (match) {
+      return { problem: match, matchedBy: 'slug' };
+    }
+  }
+
+  const targetUrl = normalizeProblemUrl(query.url);
+  if (targetUrl) {
+    const match = candidates.find(
+      (p) => normalizeProblemUrl(p.url) === targetUrl,
+    );
+    if (match) {
+      return { problem: match, matchedBy: 'url' };
+    }
+  }
+
+  const targetTitle = normalizeProblemTitle(query.title);
+  if (targetTitle) {
+    const match = candidates.find(
+      (p) => normalizeProblemTitle(p.title) === targetTitle,
+    );
+    if (match) {
+      return { problem: match, matchedBy: 'title' };
+    }
+  }
+
+  return undefined;
+}
+
+export async function getAllProblems(
+  dbName: string = DEFAULT_DB_NAME,
+): Promise<ProblemRecord[]> {
+  const db = await openTrackerDb(dbName);
+  return db.getAll('problems');
+}
+
+export async function getProblemById(
+  id: string,
+  dbName: string = DEFAULT_DB_NAME,
+): Promise<ProblemRecord | undefined> {
+  const db = await openTrackerDb(dbName);
+  return db.get('problems', id);
+}
+
+export async function saveProblem(
+  problem: ProblemRecord,
+  dbName: string = DEFAULT_DB_NAME,
+): Promise<ProblemRecord> {
+  const db = await openTrackerDb(dbName);
+  await db.put('problems', problem);
+  return problem;
+}
+
+export async function deleteProblem(
+  id: string,
+  dbName: string = DEFAULT_DB_NAME,
+): Promise<void> {
+  const db = await openTrackerDb(dbName);
+  await db.delete('problems', id);
+}
+
+export async function bulkPutProblems(
+  problems: readonly ProblemRecord[],
+  dbName: string = DEFAULT_DB_NAME,
+): Promise<void> {
+  const db = await openTrackerDb(dbName);
+  const tx = db.transaction('problems', 'readwrite');
+  for (const problem of problems) {
+    await tx.store.put(problem);
+  }
+  await tx.done;
+}
+
+export async function clearAllProblems(
+  dbName: string = DEFAULT_DB_NAME,
+): Promise<void> {
+  const db = await openTrackerDb(dbName);
+  await db.clear('problems');
+}
+
+export async function findDuplicateProblem(
+  query: DuplicateProblemQuery,
+  dbName: string = DEFAULT_DB_NAME,
+): Promise<ProblemRecord | undefined> {
+  const problems = await getAllProblems(dbName);
+  return matchDuplicateProblem(problems, query)?.problem;
+}
+
+export async function getCalendarEvents(
+  dbName: string = DEFAULT_DB_NAME,
+): Promise<CalendarEventItem[]> {
+  const db = await openTrackerDb(dbName);
+  const events = await db.getAllFromIndex('calendarEvents', 'by-start');
+  return events;
+}
+
+export async function saveCalendarEvents(
+  events: readonly CalendarEventItem[],
+  dbNameOrOptions: string | SaveCalendarEventsOptions = DEFAULT_DB_NAME,
+): Promise<void> {
+  const options: SaveCalendarEventsOptions =
+    typeof dbNameOrOptions === 'string'
+      ? { dbName: dbNameOrOptions }
+      : dbNameOrOptions;
+  const dbName = options.dbName ?? DEFAULT_DB_NAME;
+
+  const db = await openTrackerDb(dbName);
+  const tx = db.transaction('calendarEvents', 'readwrite');
+
+  if (options.replace) {
+    await tx.store.clear();
+  } else if (options.replaceSource) {
+    const existingKeys = await tx.store
+      .index('by-source')
+      .getAllKeys(options.replaceSource);
+    for (const key of existingKeys) {
+      await tx.store.delete(key);
+    }
+  }
+
+  for (const event of events) {
+    await tx.store.put(event);
+  }
+  await tx.done;
+}
+
+export async function clearCalendarEvents(
+  dbName: string = DEFAULT_DB_NAME,
+): Promise<void> {
+  const db = await openTrackerDb(dbName);
+  await db.clear('calendarEvents');
+}
+
+function sanitizeSettings(raw?: Partial<AppSettings>): AppSettings {
+  const rawCap = raw?.dailyRevisionCap;
+  const dailyRevisionCap =
+    typeof rawCap === 'number' && Number.isFinite(rawCap) && rawCap >= 1
+      ? Math.floor(rawCap)
+      : DEFAULT_APP_SETTINGS.dailyRevisionCap;
+
+  return {
+    dailyRevisionCap,
+    showAllCalendarEvents:
+      typeof raw?.showAllCalendarEvents === 'boolean'
+        ? raw.showAllCalendarEvents
+        : DEFAULT_APP_SETTINGS.showAllCalendarEvents,
+    dismissedCalendarEventIds: Array.isArray(raw?.dismissedCalendarEventIds)
+      ? [...raw.dismissedCalendarEventIds]
+      : [...DEFAULT_APP_SETTINGS.dismissedCalendarEventIds],
+    importedCalendarEventIds: Array.isArray(raw?.importedCalendarEventIds)
+      ? [...raw.importedCalendarEventIds]
+      : [...DEFAULT_APP_SETTINGS.importedCalendarEventIds],
+  };
+}
+
+export async function getSettings(
+  dbName: string = DEFAULT_DB_NAME,
+): Promise<AppSettings> {
+  const db = await openTrackerDb(dbName);
+  const stored = await db.get('settings', SETTINGS_RECORD_KEY);
+  return sanitizeSettings(stored);
+}
+
+export async function saveSettings(
+  settings: Partial<AppSettings>,
+  dbName: string = DEFAULT_DB_NAME,
+): Promise<AppSettings> {
+  const current = await getSettings(dbName);
+  const merged = sanitizeSettings({
+    ...current,
+    ...settings,
+  });
+  const db = await openTrackerDb(dbName);
+  await db.put('settings', {
+    key: SETTINGS_RECORD_KEY,
+    ...merged,
+  });
+  return merged;
+}
+
+export function createDatabase(dbName: string = DEFAULT_DB_NAME) {
+  return {
+    dbName,
+    open: () => openTrackerDb(dbName),
+    close: () => closeTrackerDb(dbName),
+    getAllProblems: () => getAllProblems(dbName),
+    getProblemById: (id: string) => getProblemById(id, dbName),
+    saveProblem: (problem: ProblemRecord) => saveProblem(problem, dbName),
+    deleteProblem: (id: string) => deleteProblem(id, dbName),
+    bulkPutProblems: (problems: readonly ProblemRecord[]) =>
+      bulkPutProblems(problems, dbName),
+    clearAllProblems: () => clearAllProblems(dbName),
+    findDuplicateProblem: (query: DuplicateProblemQuery) =>
+      findDuplicateProblem(query, dbName),
+    getCalendarEvents: () => getCalendarEvents(dbName),
+    saveCalendarEvents: (
+      events: readonly CalendarEventItem[],
+      options?: Omit<SaveCalendarEventsOptions, 'dbName'>,
+    ) => saveCalendarEvents(events, { ...options, dbName }),
+    clearCalendarEvents: () => clearCalendarEvents(dbName),
+    getSettings: () => getSettings(dbName),
+    saveSettings: (settings: Partial<AppSettings>) =>
+      saveSettings(settings, dbName),
+  };
+}
+
+export { DEFAULT_APP_SETTINGS };

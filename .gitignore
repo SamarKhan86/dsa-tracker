@@ -1,0 +1,28 @@
+# Dependencies
+node_modules/
+
+# Build output
+dist/
+dist-ssr/
+
+# Local private data & calendar snapshots (NEVER commit)
+.local/
+*.ics
+
+# Environment variables & secrets
+.env
+.env.*
+
+# Test coverage & caches
+coverage/
+.vite/
+
+# Logs
+*.log
+npm-debug.log*
+yarn-debug.log*
+pnpm-debug.log*
+
+# OS / Editor artifacts
+.DS_Store
+Thumbs.db

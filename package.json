@@ -1,0 +1,40 @@
+{
+  "name": "recall-dsa",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "description": "Personal browser-only DSA Tracker & Revision Web App",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build",
+    "preview": "vite preview",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "build:leetcode-index": "node scripts/build-leetcode-index.mjs",
+    "sync:calendar": "node scripts/sync-gcalendar.mjs",
+    "sync:leetcode": "node scripts/build-leetcode-index.mjs",
+    "sync:gcal": "node scripts/sync-gcalendar.mjs"
+  },
+  "dependencies": {
+    "idb": "^8.0.4",
+    "lucide-react": "^1.94.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1"
+  },
+  "devDependencies": {
+    "@tailwindcss/vite": "^4.3.5",
+    "@testing-library/jest-dom": "^8.0.0",
+    "@testing-library/react": "^16.3.3",
+    "@types/node": "^26.6.12",
+    "@types/react": "^19.3.4",
+    "@types/react-dom": "^19.3.0",
+    "@vitejs/plugin-react": "^6.3.1",
+    "fake-indexeddb": "^6.2.9",
+    "jsdom": "^31.3.0",
+    "tailwindcss": "^4.3.5",
+    "typescript": "^7.1.2",
+    "vite": "^8.4.4",
+    "vitest": "^5.1.2"
+  }
+}
