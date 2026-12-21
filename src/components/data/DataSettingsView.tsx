@@ -24,12 +24,13 @@ import {
   parseJsonImport,
   type ImportMergeMode,
 } from '../../lib/importExport';
-import type { AppSettings, ProblemRecord } from '../../types/models';
+import type { AppSettings, JavaTrickRecord, ProblemRecord } from '../../types/models';
 import { ConfirmDialog } from '../shared/ConfirmDialog';
 import type { ToastTone } from '../shared/ToastRegion';
 
 export interface DataSettingsViewProps {
   problems: ProblemRecord[];
+  javaTricks?: JavaTrickRecord[];
   settings: AppSettings;
   calendarSync: UseCalendarSyncResult;
   onUpdateSettings: (patch: Partial<AppSettings>) => Promise<unknown> | void;
@@ -38,6 +39,10 @@ export interface DataSettingsViewProps {
     mode: 'merge' | 'replace',
     importedSettings?: Partial<AppSettings>,
   ) => Promise<{ addedCount: number; mergedCount: number; skippedCount?: number }>;
+  onImportJavaTricks?: (
+    incoming: JavaTrickRecord[],
+    mode: 'merge' | 'replace',
+  ) => Promise<{ addedCount: number; mergedCount: number; totalCount: number }>;
   onResetAllProblems: () => Promise<void>;
   onNotify: (msg: string, tone?: ToastTone) => void;
 }
@@ -47,6 +52,7 @@ interface StagedImportPreview {
   format: 'json' | 'csv';
   ok: boolean;
   problems: ProblemRecord[];
+  javaTricks?: JavaTrickRecord[];
   importedSettings?: Partial<AppSettings>;
   warnings: string[];
   errors: string[];
@@ -95,10 +101,12 @@ function formatSyncTime(iso: string): string {
 
 export function DataSettingsView({
   problems,
+  javaTricks = [],
   settings,
   calendarSync,
   onUpdateSettings,
   onImportProblems,
+  onImportJavaTricks,
   onResetAllProblems,
   onNotify,
 }: DataSettingsViewProps) {
@@ -121,16 +129,21 @@ export function DataSettingsView({
     for (const p of problems) {
       attemptCount += p.attempts.length;
     }
-    const approxBytes = new Blob([JSON.stringify(problems)]).size;
+    const approxBytes = new Blob([JSON.stringify({ problems, javaTricks })]).size;
     const approxKb = Math.max(1, Math.round(approxBytes / 1024));
     return { attemptCount, approxKb };
-  }, [problems]);
+  }, [problems, javaTricks]);
 
   const handleExportJson = () => {
-    const payload = exportToJson(problems, settings);
+    const payload = exportToJson(problems, settings, undefined, javaTricks);
     const filename = `recalldsa-backup-${getTodayDate()}.json`;
     triggerTextDownload(payload, filename, 'application/json;charset=utf-8');
-    onNotify(`Exported ${problems.length} problems to ${filename}.`, 'success');
+    const tricksSuffix =
+      javaTricks.length > 0 ? ` and ${javaTricks.length} Java tricks` : '';
+    onNotify(
+      `Exported ${problems.length} problems${tricksSuffix} to ${filename}.`,
+      'success',
+    );
   };
 
   const handleExportCsv = () => {
@@ -241,6 +254,7 @@ export function DataSettingsView({
         format: 'json',
         ok: true,
         problems: res.bundle.problems,
+        javaTricks: res.bundle.javaTricks,
         importedSettings: res.bundle.settings,
         warnings: res.warnings,
         errors: [],
@@ -273,12 +287,22 @@ export function DataSettingsView({
         mergeMode,
         staged.importedSettings,
       );
+      let tricksPart = '';
+      if (staged.javaTricks && onImportJavaTricks) {
+        const tricksSummary = await onImportJavaTricks(
+          staged.javaTricks,
+          mergeMode,
+        );
+        if (tricksSummary.addedCount > 0 || tricksSummary.mergedCount > 0) {
+          tricksPart = ` · ${tricksSummary.addedCount} tricks added, ${tricksSummary.mergedCount} merged`;
+        }
+      }
       const parts: string[] = [];
       if (summary.addedCount > 0) parts.push(`${summary.addedCount} added`);
       if (summary.mergedCount > 0) parts.push(`${summary.mergedCount} merged`);
       if ((summary.skippedCount ?? 0) > 0) parts.push(`${summary.skippedCount} skipped`);
       onNotify(
-        `Import complete (${mergeMode}): ${parts.join(', ') || 'no changes'}.`,
+        `Import complete (${mergeMode}): ${parts.join(', ') || 'no changes'}${tricksPart}.`,
         'success',
       );
       setStaged(null);
@@ -366,7 +390,8 @@ export function DataSettingsView({
           Data & Settings
         </h1>
         <span className="font-mono-tabular text-[12px] text-[var(--text-muted)]">
-          {problems.length} problems · {inventory.attemptCount} attempts · ~
+          {problems.length} problems · {inventory.attemptCount} attempts
+          {javaTricks.length > 0 ? ` · ${javaTricks.length} Java tricks` : ''} · ~
           {inventory.approxKb} KB in IndexedDB
         </span>
       </div>
@@ -575,6 +600,9 @@ export function DataSettingsView({
                   {staged.newCount} new · {staged.duplicateCount} matching existing
                   {staged.intraFileDuplicateCount > 0
                     ? ` · ${staged.intraFileDuplicateCount} duplicate in file`
+                    : ''}
+                  {staged.javaTricks && staged.javaTricks.length > 0
+                    ? ` · ${staged.javaTricks.length} Java tricks`
                     : ''}
                 </span>
               </div>

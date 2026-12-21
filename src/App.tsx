@@ -10,10 +10,12 @@ import {
   type ToastTone,
 } from './components/shared/ToastRegion';
 import { useCalendarSync } from './hooks/useCalendarSync';
+import { useJavaTricksStore } from './hooks/useJavaTricksStore';
 import { useLeetCodeIndex } from './hooks/useLeetCodeIndex';
 import { useTrackerStore } from './hooks/useTrackerStore';
 import type { DsaReminderCandidate } from './lib/calendarParser';
 import { addDays, getTodayDate } from './lib/dateUtils';
+import { partitionJavaTricks } from './lib/javaTricksEngine';
 import { buildLeetCodeUrl } from './lib/leetcodeSearch';
 import { partitionRevisionQueue } from './lib/revisionEngine';
 import { mapLeetCodeTopicsToDsaTopics } from './lib/taxonomy';
@@ -53,6 +55,11 @@ const DsaReminderImportModal = lazy(() =>
 const DataSettingsView = lazy(() =>
   import('./components/data/DataSettingsView').then((m) => ({
     default: m.DataSettingsView,
+  })),
+);
+const JavaTricksView = lazy(() =>
+  import('./components/tricks/JavaTricksView').then((m) => ({
+    default: m.JavaTricksView,
   })),
 );
 
@@ -129,6 +136,7 @@ export function App({ dbName, today: todayProp, leetcodeIndexUrl }: AppProps = {
   const today = useLiveToday(todayProp);
 
   const store = useTrackerStore(dbName);
+  const tricksStore = useJavaTricksStore(dbName, today);
   const leetcodeIndex = useLeetCodeIndex(
     leetcodeIndexUrl ? { indexUrl: leetcodeIndexUrl } : undefined,
   );
@@ -172,6 +180,11 @@ export function App({ dbName, today: todayProp, leetcodeIndexUrl }: AppProps = {
   );
   const overdueCount = overdue.length;
   const dueCount = overdueCount + dueToday.length;
+
+  const tricksDueCount = useMemo(() => {
+    const q = partitionJavaTricks(tricksStore.tricks, today);
+    return q.overdue.length + q.dueToday.length;
+  }, [tricksStore.tricks, today]);
 
   const calendarCandidates = useMemo(
     () => calendarSync.extractCandidates(leetcodeIndex.index),
@@ -429,6 +442,7 @@ export function App({ dbName, today: todayProp, leetcodeIndexUrl }: AppProps = {
       onTabChange={setActiveTab}
       dueCount={dueCount}
       overdueCount={overdueCount}
+      tricksDueCount={tricksDueCount}
       onFocusQuickLog={handleFocusQuickLog}
     >
       {showFatalError ? (
@@ -456,6 +470,22 @@ export function App({ dbName, today: todayProp, leetcodeIndexUrl }: AppProps = {
               onSelectProblem={(id) => handleOpenProblem(id, 'view')}
               onNotify={pushToast}
             />
+          ) : null}
+
+          {activeTab === 'tricks' ? (
+            <Suspense fallback={viewFallback}>
+              <JavaTricksView
+                tricks={tricksStore.tricks}
+                today={today}
+                loading={tricksStore.loading}
+                onAddTrick={tricksStore.addTrick}
+                onUpdateTrick={tricksStore.updateTrick}
+                onDeleteTrick={tricksStore.deleteTrick}
+                onRateTrick={tricksStore.rateTrick}
+                onRestoreTrick={tricksStore.restoreTrick}
+                onNotify={pushToast}
+              />
+            </Suspense>
           ) : null}
 
           {activeTab === 'dashboard' ? (
@@ -533,10 +563,12 @@ export function App({ dbName, today: todayProp, leetcodeIndexUrl }: AppProps = {
             <Suspense fallback={viewFallback}>
               <DataSettingsView
                 problems={store.problems}
+                javaTricks={tricksStore.tricks}
                 settings={store.settings}
                 calendarSync={calendarSync}
                 onUpdateSettings={store.updateSettings}
                 onImportProblems={handleImportProblems}
+                onImportJavaTricks={tricksStore.importTricks}
                 onResetAllProblems={handleResetAllProblems}
                 onNotify={pushToast}
               />

@@ -173,6 +173,7 @@ describe('IndexedDB persistence (src/db/database.ts)', () => {
       showAllCalendarEvents: true,
       dismissedCalendarEventIds: ['evt-ignore'],
       importedCalendarEventIds: ['evt-reopen-1'],
+      javaTricksSeeded: false,
     });
   });
 
@@ -288,6 +289,7 @@ describe('IndexedDB persistence (src/db/database.ts)', () => {
       showAllCalendarEvents: false,
       dismissedCalendarEventIds: [],
       importedCalendarEventIds: [],
+      javaTricksSeeded: false,
     });
 
     // Mutating returned arrays must not corrupt defaults.
@@ -301,6 +303,7 @@ describe('IndexedDB persistence (src/db/database.ts)', () => {
       showAllCalendarEvents: false,
       dismissedCalendarEventIds: [],
       importedCalendarEventIds: [],
+      javaTricksSeeded: false,
     });
 
     // Invalid dailyRevisionCap falls back cleanly to default 6.
@@ -310,6 +313,7 @@ describe('IndexedDB persistence (src/db/database.ts)', () => {
       showAllCalendarEvents: true,
       dismissedCalendarEventIds: [],
       importedCalendarEventIds: [],
+      javaTricksSeeded: false,
     });
   });
 
@@ -362,5 +366,43 @@ describe('IndexedDB persistence (src/db/database.ts)', () => {
 
     await clearCalendarEvents(dbName);
     expect(await repo.getCalendarEvents()).toEqual([]);
+  });
+
+  it('persists javaTricks CRUD, detects duplicate methods, and saves javaTricksSeeded', async () => {
+    const {
+      saveJavaTrick,
+      getAllJavaTricks,
+      deleteJavaTrick,
+      matchDuplicateJavaTrick,
+    } = await import('./database');
+    const dbName = nextTestDbName();
+
+    const trick = {
+      id: 'trick-1',
+      method: 'map.values()',
+      purpose: 'Returns a collection of all values in a HashMap.',
+      category: 'HashMap / Map' as const,
+      dateAdded: '2026-12-21',
+      nextRevisionDate: '2026-12-22',
+      ladderStep: 0,
+      revisionCount: 0,
+      attempts: [],
+      createdAt: '2026-12-21T00:00:00.000Z',
+      updatedAt: '2026-12-21T00:00:00.000Z',
+    };
+
+    await saveJavaTrick(trick, dbName);
+    const list = await getAllJavaTricks(dbName);
+    expect(list).toHaveLength(1);
+    expect(list[0].method).toBe('map.values()');
+    expect(matchDuplicateJavaTrick(list, ' MAP.VALUES() ;')?.id).toBe('trick-1');
+    expect(matchDuplicateJavaTrick(list, 'map.values()', 'trick-1')).toBeUndefined();
+
+    const updatedSettings = await saveSettings({ javaTricksSeeded: true }, dbName);
+    expect(updatedSettings.javaTricksSeeded).toBe(true);
+    expect((await getSettings(dbName)).javaTricksSeeded).toBe(true);
+
+    await deleteJavaTrick('trick-1', dbName);
+    expect(await getAllJavaTricks(dbName)).toEqual([]);
   });
 });

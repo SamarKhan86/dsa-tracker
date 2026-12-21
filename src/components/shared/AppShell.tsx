@@ -1,6 +1,7 @@
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import {
   Calendar,
+  Code2,
   Database,
   Keyboard,
   LayoutDashboard,
@@ -12,13 +13,14 @@ import {
   type LucideIcon,
 } from 'lucide-react';
 
-export type AppTab = 'queue' | 'dashboard' | 'library' | 'calendar' | 'data';
+export type AppTab = 'queue' | 'tricks' | 'dashboard' | 'library' | 'calendar' | 'data';
 
 export interface AppShellProps {
   activeTab: AppTab;
   onTabChange: (tab: AppTab) => void;
   dueCount: number;
   overdueCount: number;
+  tricksDueCount?: number;
   onFocusQuickLog: () => void;
   children: ReactNode;
 }
@@ -33,6 +35,7 @@ interface NavItem {
 
 const NAV_ITEMS: readonly NavItem[] = [
   { id: 'queue', label: 'Queue', mobileLabel: 'Queue', shortcut: 'q', icon: ListTodo },
+  { id: 'tricks', label: 'Java Tricks', mobileLabel: 'Tricks', shortcut: 't', icon: Code2 },
   { id: 'dashboard', label: 'Dashboard', mobileLabel: 'Dash', shortcut: 'd', icon: LayoutDashboard },
   { id: 'library', label: 'Library', mobileLabel: 'Library', shortcut: 'l', icon: Library },
   { id: 'calendar', label: 'Calendar', mobileLabel: 'Calendar', shortcut: 'c', icon: Calendar },
@@ -47,6 +50,7 @@ const SHORTCUT_GROUPS: ReadonlyArray<{
     heading: 'Navigation',
     items: [
       { keys: ['g', 'q'], description: 'Go to Queue' },
+      { keys: ['g', 't'], description: 'Go to Java Tricks' },
       { keys: ['g', 'd'], description: 'Go to Dashboard' },
       { keys: ['g', 'l'], description: 'Go to Library' },
       { keys: ['g', 'c'], description: 'Go to Calendar' },
@@ -102,6 +106,7 @@ export function AppShell({
   onTabChange,
   dueCount,
   overdueCount,
+  tricksDueCount = 0,
   onFocusQuickLog,
   children,
 }: AppShellProps) {
@@ -241,6 +246,7 @@ export function AppShell({
               {NAV_ITEMS.map((item) => {
                 const isActive = activeTab === item.id;
                 const showDueBadge = item.id === 'queue' && dueCount > 0;
+                const showTricksBadge = item.id === 'tricks' && tricksDueCount > 0;
                 return (
                   <button
                     key={item.id}
@@ -258,6 +264,14 @@ export function AppShell({
                         aria-label={`${dueCount} due${overdueCount > 0 ? `, ${overdueCount} overdue` : ''}`}
                       >
                         {dueCount}
+                      </span>
+                    )}
+                    {showTricksBadge && (
+                      <span
+                        className="tag !h-[17px] !px-1.5 font-mono-tabular"
+                        aria-label={`${tricksDueCount} Java tricks due`}
+                      >
+                        {tricksDueCount}
                       </span>
                     )}
                   </button>
@@ -308,7 +322,9 @@ export function AppShell({
         {NAV_ITEMS.map((item) => {
           const isActive = activeTab === item.id;
           const Icon = item.icon;
-          const showDot = item.id === 'queue' && dueCount > 0;
+          const showDot =
+            (item.id === 'queue' && dueCount > 0) ||
+            (item.id === 'tricks' && tricksDueCount > 0);
           return (
             <button
               key={item.id}
@@ -327,7 +343,10 @@ export function AppShell({
                   <span
                     className="status-dot absolute -top-0.5 -right-1.5"
                     style={{
-                      backgroundColor: overdueCount > 0 ? 'var(--sem-red)' : 'var(--accent)',
+                      backgroundColor:
+                        item.id === 'queue' && overdueCount > 0
+                          ? 'var(--sem-red)'
+                          : 'var(--accent)',
                     }}
                     aria-hidden="true"
                   />

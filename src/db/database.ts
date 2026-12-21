@@ -3,11 +3,12 @@ import {
   DEFAULT_APP_SETTINGS,
   type AppSettings,
   type CalendarEventItem,
+  type JavaTrickRecord,
   type ProblemRecord,
 } from '../types/models';
 
 export const DEFAULT_DB_NAME = 'dsa-tracker-db';
-export const DB_VERSION = 1;
+export const DB_VERSION = 2;
 
 const SETTINGS_RECORD_KEY = 'app';
 
@@ -37,6 +38,14 @@ export interface DsaTrackerDBSchema extends DBSchema {
   settings: {
     key: string;
     value: StoredSettingsRecord;
+  };
+  javaTricks: {
+    key: string;
+    value: JavaTrickRecord;
+    indexes: {
+      'by-nextRevisionDate': string;
+      'by-dateAdded': string;
+    };
   };
 }
 
@@ -89,6 +98,12 @@ export function openTrackerDb(
 
       if (!db.objectStoreNames.contains('settings')) {
         db.createObjectStore('settings', { keyPath: 'key' });
+      }
+
+      if (!db.objectStoreNames.contains('javaTricks')) {
+        const tricksStore = db.createObjectStore('javaTricks', { keyPath: 'id' });
+        tricksStore.createIndex('by-nextRevisionDate', 'nextRevisionDate', { unique: false });
+        tricksStore.createIndex('by-dateAdded', 'dateAdded', { unique: false });
       }
     },
     terminated() {
@@ -355,6 +370,85 @@ export async function clearCalendarEvents(
   await db.clear('calendarEvents');
 }
 
+export function normalizeTrickMethod(rawMethod: string): string {
+  return rawMethod
+    .trim()
+    .toLowerCase()
+    .replace(/\s+/g, ' ')
+    .replace(/\s*\(\s*/g, '(')
+    .replace(/\s*\)\s*/g, ')')
+    .replace(/\s*,\s*/g, ', ')
+    .replace(/;+$/g, '');
+}
+
+export function matchDuplicateJavaTrick(
+  tricks: readonly JavaTrickRecord[],
+  method: string,
+  excludeId?: string,
+): JavaTrickRecord | undefined {
+  const target = normalizeTrickMethod(method);
+  if (!target) {
+    return undefined;
+  }
+  return tricks.find((trick) => {
+    if (excludeId && trick.id === excludeId) {
+      return false;
+    }
+    return normalizeTrickMethod(trick.method) === target;
+  });
+}
+
+export async function getAllJavaTricks(
+  dbName: string = DEFAULT_DB_NAME,
+): Promise<JavaTrickRecord[]> {
+  const db = await openTrackerDb(dbName);
+  return db.getAll('javaTricks');
+}
+
+export async function getJavaTrickById(
+  id: string,
+  dbName: string = DEFAULT_DB_NAME,
+): Promise<JavaTrickRecord | undefined> {
+  const db = await openTrackerDb(dbName);
+  return db.get('javaTricks', id);
+}
+
+export async function saveJavaTrick(
+  trick: JavaTrickRecord,
+  dbName: string = DEFAULT_DB_NAME,
+): Promise<JavaTrickRecord> {
+  const db = await openTrackerDb(dbName);
+  await db.put('javaTricks', trick);
+  return trick;
+}
+
+export async function deleteJavaTrick(
+  id: string,
+  dbName: string = DEFAULT_DB_NAME,
+): Promise<void> {
+  const db = await openTrackerDb(dbName);
+  await db.delete('javaTricks', id);
+}
+
+export async function bulkPutJavaTricks(
+  tricks: readonly JavaTrickRecord[],
+  dbName: string = DEFAULT_DB_NAME,
+): Promise<void> {
+  const db = await openTrackerDb(dbName);
+  const tx = db.transaction('javaTricks', 'readwrite');
+  for (const trick of tricks) {
+    await tx.store.put(trick);
+  }
+  await tx.done;
+}
+
+export async function clearAllJavaTricks(
+  dbName: string = DEFAULT_DB_NAME,
+): Promise<void> {
+  const db = await openTrackerDb(dbName);
+  await db.clear('javaTricks');
+}
+
 function sanitizeSettings(raw?: Partial<AppSettings>): AppSettings {
   const rawCap = raw?.dailyRevisionCap;
   const dailyRevisionCap =
@@ -374,6 +468,10 @@ function sanitizeSettings(raw?: Partial<AppSettings>): AppSettings {
     importedCalendarEventIds: Array.isArray(raw?.importedCalendarEventIds)
       ? [...raw.importedCalendarEventIds]
       : [...DEFAULT_APP_SETTINGS.importedCalendarEventIds],
+    javaTricksSeeded:
+      typeof raw?.javaTricksSeeded === 'boolean'
+        ? raw.javaTricksSeeded
+        : Boolean(DEFAULT_APP_SETTINGS.javaTricksSeeded),
   };
 }
 
@@ -422,6 +520,13 @@ export function createDatabase(dbName: string = DEFAULT_DB_NAME) {
       options?: Omit<SaveCalendarEventsOptions, 'dbName'>,
     ) => saveCalendarEvents(events, { ...options, dbName }),
     clearCalendarEvents: () => clearCalendarEvents(dbName),
+    getAllJavaTricks: () => getAllJavaTricks(dbName),
+    getJavaTrickById: (id: string) => getJavaTrickById(id, dbName),
+    saveJavaTrick: (trick: JavaTrickRecord) => saveJavaTrick(trick, dbName),
+    deleteJavaTrick: (id: string) => deleteJavaTrick(id, dbName),
+    bulkPutJavaTricks: (tricks: readonly JavaTrickRecord[]) =>
+      bulkPutJavaTricks(tricks, dbName),
+    clearAllJavaTricks: () => clearAllJavaTricks(dbName),
     getSettings: () => getSettings(dbName),
     saveSettings: (settings: Partial<AppSettings>) =>
       saveSettings(settings, dbName),

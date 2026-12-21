@@ -396,4 +396,38 @@ describe('importExport (JSON, RFC 4180 CSV, and deduplicated merge)', () => {
     expect(pIslands.relatedProblemIds).toEqual(['local-560']);
     expect(pTwoSum.relatedProblemIds).toEqual([]);
   });
+
+  it('round-trips optional javaTricks in JSON export/import and keeps v1 backups compatible', () => {
+    const tricks = [
+      {
+        id: 'trick-seed-1',
+        method: 'map.values()',
+        purpose: 'Returns a collection of all values in a HashMap.',
+        category: 'HashMap / Map' as const,
+        example: 'return new ArrayList<>(map.values());',
+        dateAdded: '2026-12-21',
+        nextRevisionDate: '2026-12-22',
+        ladderStep: 0,
+        revisionCount: 0,
+        attempts: [],
+        createdAt: '2026-12-21T00:00:00.000Z',
+        updatedAt: '2026-12-21T00:00:00.000Z',
+      },
+    ];
+
+    const jsonWithTricks = exportToJson([], undefined, '2026-12-21T00:00:00.000Z', tricks);
+    const parsedWithTricks = parseJsonImport(jsonWithTricks);
+    expect(parsedWithTricks.ok).toBe(true);
+    if (parsedWithTricks.ok) {
+      expect(parsedWithTricks.bundle.javaTricks).toHaveLength(1);
+      expect(parsedWithTricks.bundle.javaTricks?.[0].method).toBe('map.values()');
+    }
+
+    const legacyJson = exportToJson([], undefined, '2026-12-21T00:00:00.000Z');
+    const parsedLegacy = parseJsonImport(legacyJson);
+    expect(parsedLegacy.ok).toBe(true);
+    if (parsedLegacy.ok) {
+      expect(parsedLegacy.bundle.javaTricks).toBeUndefined();
+    }
+  });
 });

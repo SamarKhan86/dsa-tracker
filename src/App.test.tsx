@@ -273,4 +273,66 @@ describe('App end-to-end persistence & core revision workflow', () => {
 
     spy.mockRestore();
   });
+
+  it('shows separate Java Tricks tab with 5 seeded methods, persists additions without affecting DSA Solved Today', async () => {
+    const dbName = nextDbName();
+    const { unmount } = render(
+      <App
+        dbName={dbName}
+        today="2026-12-21"
+        leetcodeIndexUrl="/data/leetcode-index.json"
+      />,
+    );
+
+    const nav = await screen.findByRole('navigation', { name: /^Primary$/i });
+    fireEvent.click(within(nav).getByRole('button', { name: /Java Tricks/i }));
+
+    expect(
+      await screen.findByText('Returns a collection of all values in a HashMap.'),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText('Converts an array into its string representation.'),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText('Inserts a value only if the key is absent or mapped to null.'),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText('Creates an ArrayList from an existing collection.'),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText('Adds an element to a list stored inside a HashMap.'),
+    ).toBeInTheDocument();
+
+    // Add a 6th trick
+    fireEvent.change(screen.getByPlaceholderText(/Method, e\.g\./i), {
+      target: { value: 'map.merge(k, 1, Integer::sum)' },
+    });
+    fireEvent.change(screen.getByPlaceholderText(/Purpose \(what it does\)/i), {
+      target: { value: 'Increments frequency count for a key cleanly.' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: /^Add$/i }));
+    expect(
+      await screen.findByText('Increments frequency count for a key cleanly.'),
+    ).toBeInTheDocument();
+
+    // DSA Dashboard Solved Today must remain 0
+    fireEvent.click(within(nav).getByRole('button', { name: /^Dashboard$/i }));
+    const solvedTodayCard = (await screen.findByText('Solved Today')).closest('div');
+    expect(solvedTodayCard?.parentElement?.textContent).toContain('0');
+
+    // Reload and confirm Java trick persisted
+    unmount();
+    render(
+      <App
+        dbName={dbName}
+        today="2026-12-21"
+        leetcodeIndexUrl="/data/leetcode-index.json"
+      />,
+    );
+    const nav2 = await screen.findByRole('navigation', { name: /^Primary$/i });
+    fireEvent.click(within(nav2).getByRole('button', { name: /Java Tricks/i }));
+    expect(
+      await screen.findByText('Increments frequency count for a key cleanly.'),
+    ).toBeInTheDocument();
+  });
 });

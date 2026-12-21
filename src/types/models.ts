@@ -81,11 +81,47 @@ export interface CalendarEventItem {
   htmlLink?: string;
 }
 
+export type JavaTrickCategory =
+  | 'HashMap / Map'
+  | 'Arrays'
+  | 'Collections / List'
+  | 'Strings / StringBuilder'
+  | 'Sorting / Comparator'
+  | 'Queue / Heap / Stack'
+  | 'Bit / Math'
+  | 'Streams / Misc';
+
+export interface JavaTrickAttempt {
+  id: string;
+  date: string; // YYYY-MM-DD
+  timestamp: string; // ISO-8601 timestamp
+  rating: RevisionRating;
+  intervalDaysChosen: number;
+  scheduledNextDate: string; // YYYY-MM-DD
+}
+
+export interface JavaTrickRecord {
+  id: string;
+  method: string;
+  purpose: string;
+  category: JavaTrickCategory;
+  example?: string;
+  notes?: string;
+  dateAdded: string; // YYYY-MM-DD
+  nextRevisionDate: string; // YYYY-MM-DD
+  ladderStep: number;
+  revisionCount: number;
+  attempts: JavaTrickAttempt[];
+  createdAt: string; // ISO-8601 timestamp
+  updatedAt: string; // ISO-8601 timestamp
+}
+
 export interface AppSettings {
   dailyRevisionCap: number;
   showAllCalendarEvents: boolean;
   dismissedCalendarEventIds: string[];
   importedCalendarEventIds: string[];
+  javaTricksSeeded?: boolean;
 }
 
 export interface ExportBundle {
@@ -93,6 +129,7 @@ export interface ExportBundle {
   exportedAt: string;
   problems: ProblemRecord[];
   settings: AppSettings;
+  javaTricks?: JavaTrickRecord[];
 }
 
 export interface LocalCalendarSnapshotResponse {
@@ -107,4 +144,5 @@ export const DEFAULT_APP_SETTINGS: AppSettings = {
   showAllCalendarEvents: false,
   dismissedCalendarEventIds: [],
   importedCalendarEventIds: [],
+  javaTricksSeeded: false,
 };

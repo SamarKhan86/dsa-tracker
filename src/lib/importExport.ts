@@ -6,12 +6,16 @@ import {
   type ConfidenceLevel,
   type Difficulty,
   type ExportBundle,
+  type JavaTrickAttempt,
+  type JavaTrickCategory,
+  type JavaTrickRecord,
   type ProblemRecord,
   type RevisionRating,
   type SolveMode,
 } from '../types/models';
 import { matchDuplicateProblem } from '../db/database';
 import { addDays, getTodayDate, isValidDateString } from './dateUtils';
+import { JAVA_TRICK_CATEGORIES } from './javaTricksEngine';
 import { suggestInitialInterval } from './revisionEngine';
 import { getSafeExternalUrl } from './urlSafety';
 
@@ -45,6 +49,7 @@ const VALID_RATINGS = new Set<RevisionRating>([
   'remembered',
   'independent',
 ]);
+const VALID_TRICK_CATEGORIES = new Set<JavaTrickCategory>(JAVA_TRICK_CATEGORIES);
 
 const CSV_HEADERS = [
   'id',
@@ -450,16 +455,179 @@ function validateSettings(
         : DEFAULT_APP_SETTINGS.showAllCalendarEvents,
     dismissedCalendarEventIds: parseStringArray(raw.dismissedCalendarEventIds),
     importedCalendarEventIds: parseStringArray(raw.importedCalendarEventIds),
+    javaTricksSeeded:
+      typeof raw.javaTricksSeeded === 'boolean'
+        ? raw.javaTricksSeeded
+        : Boolean(DEFAULT_APP_SETTINGS.javaTricksSeeded),
+  };
+}
+
+function validateJavaTrickAttempt(
+  raw: unknown,
+  label: string,
+  errors: string[],
+): JavaTrickAttempt | null {
+  if (!isRecord(raw)) {
+    errors.push(`${label}: expected an attempt object.`);
+    return null;
+  }
+  if (typeof raw.date !== 'string' || !isValidDateString(raw.date)) {
+    errors.push(`${label}: invalid date "${String(raw.date)}" (expected YYYY-MM-DD).`);
+    return null;
+  }
+  if (
+    typeof raw.rating !== 'string' ||
+    !VALID_RATINGS.has(raw.rating as RevisionRating)
+  ) {
+    errors.push(`${label}: invalid rating "${String(raw.rating)}".`);
+    return null;
+  }
+  const intervalDaysChosen =
+    typeof raw.intervalDaysChosen === 'number' &&
+    Number.isFinite(raw.intervalDaysChosen) &&
+    raw.intervalDaysChosen >= 0
+      ? Math.floor(raw.intervalDaysChosen)
+      : 1;
+  const scheduledNextDate =
+    typeof raw.scheduledNextDate === 'string' &&
+    isValidDateString(raw.scheduledNextDate)
+      ? raw.scheduledNextDate
+      : addDays(raw.date, intervalDaysChosen);
+
+  return {
+    id:
+      typeof raw.id === 'string' && raw.id.trim()
+        ? raw.id.trim()
+        : generateId('trev'),
+    date: raw.date,
+    timestamp:
+      typeof raw.timestamp === 'string' && raw.timestamp.trim()
+        ? raw.timestamp.trim()
+        : `${raw.date}T00:00:00.000Z`,
+    rating: raw.rating as RevisionRating,
+    intervalDaysChosen,
+    scheduledNextDate,
+  };
+}
+
+function validateJavaTrickRecord(
+  raw: unknown,
+  index: number,
+  errors: string[],
+  warnings: string[],
+): JavaTrickRecord | null {
+  const label = `Java trick #${index + 1}`;
+  if (!isRecord(raw)) {
+    errors.push(`${label}: expected an object.`);
+    return null;
+  }
+  const method = typeof raw.method === 'string' ? raw.method.trim() : '';
+  if (!method) {
+    errors.push(`${label}: missing required "method".`);
+    return null;
+  }
+  const purpose = typeof raw.purpose === 'string' ? raw.purpose.trim() : '';
+  if (!purpose) {
+    errors.push(`${label} ("${method}"): missing required "purpose".`);
+    return null;
+  }
+  const today = getTodayDate();
+  const dateAdded =
+    typeof raw.dateAdded === 'string' && isValidDateString(raw.dateAdded)
+      ? raw.dateAdded
+      : today;
+  if (typeof raw.dateAdded !== 'string' || !isValidDateString(raw.dateAdded)) {
+    warnings.push(`${label} ("${method}"): missing/invalid dateAdded; defaulted to ${today}.`);
+  }
+  const nextRevisionDate =
+    typeof raw.nextRevisionDate === 'string' &&
+    isValidDateString(raw.nextRevisionDate)
+      ? raw.nextRevisionDate
+      : addDays(dateAdded, 1);
+
+  const rawCategory =
+    typeof raw.category === 'string' ? raw.category.trim() : '';
+  const category: JavaTrickCategory = VALID_TRICK_CATEGORIES.has(
+    rawCategory as JavaTrickCategory,
+  )
+    ? (rawCategory as JavaTrickCategory)
+    : 'Streams / Misc';
+  if (rawCategory && !VALID_TRICK_CATEGORIES.has(rawCategory as JavaTrickCategory)) {
+    warnings.push(
+      `${label} ("${method}"): unknown category "${rawCategory}"; mapped to "Streams / Misc".`,
+    );
+  }
+
+  const attempts: JavaTrickAttempt[] = [];
+  if (Array.isArray(raw.attempts)) {
+    const startErrors = errors.length;
+    for (let i = 0; i < raw.attempts.length; i += 1) {
+      const validAttempt = validateJavaTrickAttempt(
+        raw.attempts[i],
+        `${label} ("${method}") attempt #${i + 1}`,
+        errors,
+      );
+      if (validAttempt) {
+        attempts.push(validAttempt);
+      }
+    }
+    if (errors.length > startErrors) {
+      return null;
+    }
+  }
+
+  const ladderStep =
+    typeof raw.ladderStep === 'number' && Number.isFinite(raw.ladderStep)
+      ? Math.max(0, Math.min(4, Math.floor(raw.ladderStep)))
+      : 0;
+  const revisionCount =
+    typeof raw.revisionCount === 'number' &&
+    Number.isFinite(raw.revisionCount) &&
+    raw.revisionCount >= 0
+      ? Math.floor(raw.revisionCount)
+      : attempts.length;
+  const createdAt =
+    typeof raw.createdAt === 'string' && raw.createdAt.trim()
+      ? raw.createdAt.trim()
+      : `${dateAdded}T00:00:00.000Z`;
+  const updatedAt =
+    typeof raw.updatedAt === 'string' && raw.updatedAt.trim()
+      ? raw.updatedAt.trim()
+      : new Date().toISOString();
+
+  return {
+    id:
+      typeof raw.id === 'string' && raw.id.trim()
+        ? raw.id.trim()
+        : generateId('trick'),
+    method,
+    purpose,
+    category,
+    ...(typeof raw.example === 'string' && raw.example.length > 0
+      ? { example: raw.example }
+      : {}),
+    ...(typeof raw.notes === 'string' && raw.notes.length > 0
+      ? { notes: raw.notes }
+      : {}),
+    dateAdded,
+    nextRevisionDate,
+    ladderStep,
+    revisionCount,
+    attempts,
+    createdAt,
+    updatedAt,
   };
 }
 
 /**
- * Serializes problems and settings into a versioned `ExportBundle` JSON string.
+ * Serializes problems, settings, and optional Java tricks into a versioned
+ * `ExportBundle` JSON string.
  */
 export function exportToJson(
   problems: readonly ProblemRecord[],
   settings: AppSettings = DEFAULT_APP_SETTINGS,
   exportedAt: string = new Date().toISOString(),
+  javaTricks?: readonly JavaTrickRecord[],
 ): string {
   const bundle: ExportBundle = {
     version: 1,
@@ -470,7 +638,11 @@ export function exportToJson(
       showAllCalendarEvents: settings.showAllCalendarEvents,
       dismissedCalendarEventIds: [...settings.dismissedCalendarEventIds],
       importedCalendarEventIds: [...settings.importedCalendarEventIds],
+      ...(settings.javaTricksSeeded !== undefined
+        ? { javaTricksSeeded: settings.javaTricksSeeded }
+        : {}),
     },
+    ...(javaTricks !== undefined ? { javaTricks: [...javaTricks] } : {}),
   };
   return JSON.stringify(bundle, null, 2);
 }
@@ -529,6 +701,30 @@ export function parseJsonImport(rawText: string): JsonImportResult {
   }
 
   const settings = validateSettings(parsed.settings, warnings);
+
+  let validatedJavaTricks: JavaTrickRecord[] | undefined;
+  if (parsed.javaTricks !== undefined) {
+    if (!Array.isArray(parsed.javaTricks)) {
+      errors.push('Invalid "javaTricks" field (expected an array).');
+      return { ok: false, errors };
+    }
+    validatedJavaTricks = [];
+    for (let i = 0; i < parsed.javaTricks.length; i += 1) {
+      const valid = validateJavaTrickRecord(
+        parsed.javaTricks[i],
+        i,
+        errors,
+        warnings,
+      );
+      if (valid) {
+        validatedJavaTricks.push(valid);
+      }
+    }
+    if (errors.length > 0) {
+      return { ok: false, errors };
+    }
+  }
+
   const exportedAt =
     typeof parsed.exportedAt === 'string' && parsed.exportedAt.trim()
       ? parsed.exportedAt.trim()
@@ -541,6 +737,9 @@ export function parseJsonImport(rawText: string): JsonImportResult {
       exportedAt,
       problems: validatedProblems,
       settings,
+      ...(validatedJavaTricks !== undefined
+        ? { javaTricks: validatedJavaTricks }
+        : {}),
     },
     warnings,
   };
