@@ -3,6 +3,7 @@ node_modules/
 
 # Build output
 dist/
+dist-worker/
 dist-ssr/
 
 # Local private data & calendar snapshots (NEVER commit)

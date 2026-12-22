@@ -39,6 +39,7 @@ export interface DataSettingsViewProps {
   pythonTricks?: PythonTrickRecord[];
   settings: AppSettings;
   calendarSync: UseCalendarSyncResult;
+  cloudUserEmail?: string | null;
   onUpdateSettings: (patch: Partial<AppSettings>) => Promise<unknown> | void;
   onImportProblems: (
     incoming: ProblemRecord[],
@@ -116,6 +117,7 @@ export function DataSettingsView({
   pythonTricks = [],
   settings,
   calendarSync,
+  cloudUserEmail = null,
   onUpdateSettings,
   onImportProblems,
   onImportJavaTricks,
@@ -423,6 +425,11 @@ export function DataSettingsView({
           Data & Settings
         </h1>
         <span className="font-mono-tabular text-[12px] text-[var(--text-muted)]">
+          {cloudUserEmail ? (
+            <span className="tag tag-solved mr-2 !h-[18px] !text-[10px]">
+              Cloudflare D1 synced
+            </span>
+          ) : null}
           {problems.length} problems · {inventory.attemptCount} attempts
           {javaTricks.length > 0 ? ` · ${javaTricks.length} Java tricks` : ''}
           {pythonTricks.length > 0 ? ` · ${pythonTricks.length} Python tricks` : ''} · ~

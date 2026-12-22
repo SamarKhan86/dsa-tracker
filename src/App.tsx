@@ -14,6 +14,21 @@ import { useJavaTricksStore } from './hooks/useJavaTricksStore';
 import { useLeetCodeIndex } from './hooks/useLeetCodeIndex';
 import { usePythonTricksStore } from './hooks/usePythonTricksStore';
 import { useTrackerStore } from './hooks/useTrackerStore';
+import {
+  DEFAULT_DB_NAME,
+  configureCloudSync,
+  getAllJavaTricks,
+  getAllProblems,
+  getAllPythonTricks,
+  getSettings,
+  hydrateCloudCache,
+} from './db/database';
+import {
+  cloudLogout,
+  fetchCloudState,
+  probeCloudSession,
+  type AuthUser,
+} from './lib/cloudApi';
 import type { DsaReminderCandidate } from './lib/calendarParser';
 import { addDays, getTodayDate } from './lib/dateUtils';
 import { partitionJavaTricks, partitionTricks } from './lib/javaTricksEngine';
@@ -68,11 +83,17 @@ const PythonTricksView = lazy(() =>
     default: m.PythonTricksView,
   })),
 );
+const AuthScreen = lazy(() =>
+  import('./components/auth/AuthScreen').then((m) => ({
+    default: m.AuthScreen,
+  })),
+);
 
 export interface AppProps {
   dbName?: string;
   today?: string;
   leetcodeIndexUrl?: string;
+  enableCloudAuth?: boolean;
 }
 
 interface DrawerState {
@@ -138,7 +159,31 @@ function useLiveToday(pinnedToday?: string): string {
   return pinnedToday ?? liveToday;
 }
 
-export function App({ dbName, today: todayProp, leetcodeIndexUrl }: AppProps = {}) {
+interface WorkspaceProps {
+  dbName?: string;
+  today?: string;
+  leetcodeIndexUrl?: string;
+  cloudUser?: AuthUser | null;
+  onLogout?: () => void;
+  cloudSyncErrorSignal?: string | null;
+  onConsumeCloudSyncError?: () => void;
+}
+
+interface LegacyLocalData {
+  problemsCount: number;
+  javaTricksCount: number;
+  pythonTricksCount: number;
+}
+
+function RecallDsaWorkspace({
+  dbName,
+  today: todayProp,
+  leetcodeIndexUrl,
+  cloudUser = null,
+  onLogout,
+  cloudSyncErrorSignal = null,
+  onConsumeCloudSyncError,
+}: WorkspaceProps) {
   const today = useLiveToday(todayProp);
 
   const store = useTrackerStore(dbName);
@@ -157,6 +202,8 @@ export function App({ dbName, today: todayProp, leetcodeIndexUrl }: AppProps = {
   const [drawerState, setDrawerState] = useState<DrawerState | null>(null);
   const [importRemindersOpen, setImportRemindersOpen] = useState<boolean>(false);
   const [toasts, setToasts] = useState<ToastItem[]>([]);
+  const [legacyData, setLegacyData] = useState<LegacyLocalData | null>(null);
+  const [migratingLegacy, setMigratingLegacy] = useState(false);
 
   const pushToast = useCallback(
     (
@@ -176,6 +223,79 @@ export function App({ dbName, today: todayProp, leetcodeIndexUrl }: AppProps = {
     },
     [],
   );
+
+  useEffect(() => {
+    if (cloudSyncErrorSignal) {
+      pushToast(`Cloud sync error: ${cloudSyncErrorSignal}`, 'error');
+      onConsumeCloudSyncError?.();
+    }
+  }, [cloudSyncErrorSignal, onConsumeCloudSyncError, pushToast]);
+
+  // Offer one-click migration if user logs into a fresh cloud account on a device with legacy local data
+  useEffect(() => {
+    if (!cloudUser || store.loading || store.problems.length > 0) {
+      return;
+    }
+    let cancelled = false;
+    (async () => {
+      try {
+        const [localProbs, localJava, localPy] = await Promise.all([
+          getAllProblems(DEFAULT_DB_NAME),
+          getAllJavaTricks(DEFAULT_DB_NAME),
+          getAllPythonTricks(DEFAULT_DB_NAME),
+        ]);
+        if (
+          !cancelled &&
+          (localProbs.length > 0 || localJava.length > 0 || localPy.length > 0)
+        ) {
+          setLegacyData({
+            problemsCount: localProbs.length,
+            javaTricksCount: localJava.length,
+            pythonTricksCount: localPy.length,
+          });
+        }
+      } catch {
+        // Legacy DB unavailable or inaccessible — ignore cleanly.
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [cloudUser, store.loading, store.problems.length]);
+
+  const handleMigrateLegacyToCloud = useCallback(async () => {
+    if (migratingLegacy) return;
+    setMigratingLegacy(true);
+    try {
+      const [localProbs, localJava, localPy, localSettings] = await Promise.all([
+        getAllProblems(DEFAULT_DB_NAME),
+        getAllJavaTricks(DEFAULT_DB_NAME),
+        getAllPythonTricks(DEFAULT_DB_NAME),
+        getSettings(DEFAULT_DB_NAME),
+      ]);
+      if (localProbs.length > 0) {
+        await store.importBundle(localProbs, 'merge', localSettings);
+      }
+      if (localJava.length > 0) {
+        await tricksStore.importTricks(localJava, 'merge');
+      }
+      if (localPy.length > 0) {
+        await pythonTricksStore.importTricks(localPy, 'merge');
+      }
+      setLegacyData(null);
+      pushToast(
+        `Migrated ${localProbs.length} problems, ${localJava.length} Java tricks, and ${localPy.length} Python tricks to Cloudflare D1.`,
+        'success',
+      );
+    } catch (err) {
+      pushToast(
+        err instanceof Error ? err.message : 'Failed to migrate local data.',
+        'error',
+      );
+    } finally {
+      setMigratingLegacy(false);
+    }
+  }, [migratingLegacy, store, tricksStore, pythonTricksStore, pushToast]);
 
   const dismissToast = useCallback((id: string) => {
     setToasts((prev) => prev.filter((item) => item.id !== id));
@@ -456,8 +576,44 @@ export function App({ dbName, today: todayProp, leetcodeIndexUrl }: AppProps = {
       overdueCount={overdueCount}
       tricksDueCount={tricksDueCount}
       pythonTricksDueCount={pythonTricksDueCount}
+      cloudUser={cloudUser}
+      onLogout={onLogout}
       onFocusQuickLog={handleFocusQuickLog}
     >
+      {legacyData ? (
+        <div
+          className="load-banner mb-3"
+          role="status"
+          style={{
+            borderColor: 'var(--accent-border)',
+            backgroundColor: 'var(--accent-soft)',
+            color: 'var(--text-primary)',
+          }}
+        >
+          <span>
+            Found local data on this device ({legacyData.problemsCount} problems,{' '}
+            {legacyData.javaTricksCount} Java tricks, {legacyData.pythonTricksCount}{' '}
+            Python tricks). Upload it to your Cloudflare D1 account?
+          </span>
+          <div className="flex items-center gap-1.5 shrink-0">
+            <button
+              type="button"
+              disabled={migratingLegacy}
+              onClick={() => void handleMigrateLegacyToCloud()}
+              className="btn btn-primary btn-xs"
+            >
+              {migratingLegacy ? 'Uploading…' : 'Import to Cloud'}
+            </button>
+            <button
+              type="button"
+              onClick={() => setLegacyData(null)}
+              className="btn btn-ghost btn-xs"
+            >
+              Dismiss
+            </button>
+          </div>
+        </div>
+      ) : null}
       {showFatalError ? (
         <EmptyState
           variant="error"
@@ -596,6 +752,7 @@ export function App({ dbName, today: todayProp, leetcodeIndexUrl }: AppProps = {
                 pythonTricks={pythonTricksStore.tricks}
                 settings={store.settings}
                 calendarSync={calendarSync}
+                cloudUserEmail={cloudUser?.email ?? null}
                 onUpdateSettings={store.updateSettings}
                 onImportProblems={handleImportProblems}
                 onImportJavaTricks={tricksStore.importTricks}
@@ -627,6 +784,146 @@ export function App({ dbName, today: todayProp, leetcodeIndexUrl }: AppProps = {
 
       <ToastRegion toasts={toasts} onDismiss={dismissToast} />
     </AppShell>
+  );
+}
+
+type CloudGateStatus = 'checking' | 'local-only' | 'unauthenticated' | 'hydrating' | 'ready';
+
+export function App({
+  dbName,
+  today,
+  leetcodeIndexUrl,
+  enableCloudAuth,
+}: AppProps = {}) {
+  const shouldProbeCloud = enableCloudAuth ?? dbName === undefined;
+
+  const [status, setStatus] = useState<CloudGateStatus>(() =>
+    shouldProbeCloud ? 'checking' : 'local-only',
+  );
+  const [cloudUser, setCloudUser] = useState<AuthUser | null>(null);
+  const [hydrateError, setHydrateError] = useState<string | null>(null);
+  const [cloudSyncError, setCloudSyncError] = useState<string | null>(null);
+
+  const hydrateAndEnter = useCallback(async (user: AuthUser) => {
+    setStatus('hydrating');
+    setHydrateError(null);
+    const userDbName = `dsa-tracker-cloud-${user.id}`;
+    try {
+      const state = await fetchCloudState();
+      await hydrateCloudCache(userDbName, state);
+      configureCloudSync({
+        dbName: userDbName,
+        onSyncError: (message) => setCloudSyncError(message),
+      });
+      setCloudUser(user);
+      setStatus('ready');
+    } catch (err) {
+      configureCloudSync(null);
+      setHydrateError(
+        err instanceof Error
+          ? err.message
+          : 'Could not load your data from Cloudflare D1.',
+      );
+      setStatus('unauthenticated');
+    }
+  }, []);
+
+  useEffect(() => {
+    if (!shouldProbeCloud) {
+      configureCloudSync(null);
+      return;
+    }
+
+    let cancelled = false;
+    (async () => {
+      const session = await probeCloudSession();
+      if (cancelled) return;
+      if (!session.cloudEnabled) {
+        configureCloudSync(null);
+        setStatus('local-only');
+        return;
+      }
+      if (!session.user) {
+        configureCloudSync(null);
+        setCloudUser(null);
+        setStatus('unauthenticated');
+        return;
+      }
+      await hydrateAndEnter(session.user);
+    })();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [shouldProbeCloud, hydrateAndEnter]);
+
+  const handleLogout = useCallback(async () => {
+    try {
+      await cloudLogout();
+    } catch {
+      // Clear local cloud state even if network request fails
+    }
+    configureCloudSync(null);
+    setCloudUser(null);
+    setStatus('unauthenticated');
+  }, []);
+
+  if (status === 'checking' || status === 'hydrating') {
+    return (
+      <div className="min-h-dvh w-full bg-[var(--bg-canvas)] text-[var(--text-primary)] flex items-center justify-center p-6">
+        <div className="w-full max-w-[420px]">
+          <EmptyState
+            variant="loading"
+            title={
+              status === 'hydrating'
+                ? 'Syncing your Cloudflare D1 workspace…'
+                : 'Loading RecallDSA…'
+            }
+            skeletonRows={3}
+          />
+        </div>
+      </div>
+    );
+  }
+
+  if (status === 'unauthenticated') {
+    return (
+      <Suspense
+        fallback={
+          <div className="min-h-dvh w-full bg-[var(--bg-canvas)]" />
+        }
+      >
+        <div className="min-h-dvh w-full bg-[var(--bg-canvas)] flex flex-col">
+          {hydrateError ? (
+            <div
+              role="alert"
+              className="max-w-[400px] w-full mx-auto mt-6 px-3 py-2 rounded-[6px] border border-[var(--sem-red-border)] bg-[var(--sem-red-bg)] text-[12px] text-[var(--sem-red-text)]"
+            >
+              {hydrateError}
+            </div>
+          ) : null}
+          <AuthScreen onAuthenticated={hydrateAndEnter} />
+        </div>
+      </Suspense>
+    );
+  }
+
+  const effectiveDbName =
+    status === 'ready' && cloudUser
+      ? `dsa-tracker-cloud-${cloudUser.id}`
+      : dbName;
+
+  return (
+    <RecallDsaWorkspace
+      key={effectiveDbName ?? 'local-default'}
+      dbName={effectiveDbName}
+      today={today}
+      leetcodeIndexUrl={leetcodeIndexUrl}
+      cloudUser={status === 'ready' ? cloudUser : null}
+      onLogout={status === 'ready' ? () => void handleLogout() : undefined}
+      cloudSyncErrorSignal={cloudSyncError}
+      onConsumeCloudSyncError={() => setCloudSyncError(null)}
+    />
   );
 }
 

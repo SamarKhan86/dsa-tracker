@@ -7,6 +7,92 @@ import {
   type ProblemRecord,
   type PythonTrickRecord,
 } from '../types/models';
+import {
+  cloudBulkPutJavaTricks,
+  cloudBulkPutProblems,
+  cloudBulkPutPythonTricks,
+  cloudClearCalendarEvents,
+  cloudClearJavaTricks,
+  cloudClearProblems,
+  cloudClearPythonTricks,
+  cloudDeleteJavaTrick,
+  cloudDeleteProblem,
+  cloudDeletePythonTrick,
+  cloudPutJavaTrick,
+  cloudPutProblem,
+  cloudPutPythonTrick,
+  cloudPutSettings,
+  cloudSaveCalendarEvents,
+  type CloudStatePayload,
+} from '../lib/cloudApi';
+
+export interface CloudSyncConfig {
+  dbName: string;
+  onSyncError?: (message: string) => void;
+}
+
+let activeCloudSync: CloudSyncConfig | null = null;
+
+export function configureCloudSync(config: CloudSyncConfig | null): void {
+  activeCloudSync = config;
+}
+
+function isCloudSynced(dbName: string): boolean {
+  return activeCloudSync !== null && activeCloudSync.dbName === dbName;
+}
+
+async function mirrorCloudWrite(dbName: string, fn: () => Promise<void>): Promise<void> {
+  if (!isCloudSynced(dbName)) {
+    return;
+  }
+  try {
+    await fn();
+  } catch (err) {
+    const message =
+      err instanceof Error ? err.message : 'Failed to sync change to Cloudflare D1.';
+    activeCloudSync?.onSyncError?.(message);
+    throw err;
+  }
+}
+
+export async function hydrateCloudCache(
+  dbName: string,
+  state: CloudStatePayload,
+): Promise<void> {
+  const db = await openTrackerDb(dbName);
+  const tx = db.transaction(
+    ['problems', 'javaTricks', 'pythonTricks', 'calendarEvents', 'settings'],
+    'readwrite',
+  );
+
+  await tx.objectStore('problems').clear();
+  for (const p of state.problems) {
+    await tx.objectStore('problems').put(p);
+  }
+
+  await tx.objectStore('javaTricks').clear();
+  for (const t of state.javaTricks) {
+    await tx.objectStore('javaTricks').put(t);
+  }
+
+  await tx.objectStore('pythonTricks').clear();
+  for (const t of state.pythonTricks) {
+    await tx.objectStore('pythonTricks').put(t);
+  }
+
+  await tx.objectStore('calendarEvents').clear();
+  for (const ev of state.calendarEvents) {
+    await tx.objectStore('calendarEvents').put(ev);
+  }
+
+  const sanitized = sanitizeSettings(state.settings ?? undefined);
+  await tx.objectStore('settings').put({
+    key: SETTINGS_RECORD_KEY,
+    ...sanitized,
+  });
+
+  await tx.done;
+}
 
 export const DEFAULT_DB_NAME = 'dsa-tracker-db';
 export const DB_VERSION = 3;
@@ -302,6 +388,7 @@ export async function saveProblem(
 ): Promise<ProblemRecord> {
   const db = await openTrackerDb(dbName);
   await db.put('problems', problem);
+  await mirrorCloudWrite(dbName, () => cloudPutProblem(problem));
   return problem;
 }
 
@@ -311,6 +398,7 @@ export async function deleteProblem(
 ): Promise<void> {
   const db = await openTrackerDb(dbName);
   await db.delete('problems', id);
+  await mirrorCloudWrite(dbName, () => cloudDeleteProblem(id));
 }
 
 export async function bulkPutProblems(
@@ -323,6 +411,9 @@ export async function bulkPutProblems(
     await tx.store.put(problem);
   }
   await tx.done;
+  if (problems.length > 0) {
+    await mirrorCloudWrite(dbName, () => cloudBulkPutProblems(problems));
+  }
 }
 
 export async function clearAllProblems(
@@ -330,6 +421,7 @@ export async function clearAllProblems(
 ): Promise<void> {
   const db = await openTrackerDb(dbName);
   await db.clear('problems');
+  await mirrorCloudWrite(dbName, () => cloudClearProblems());
 }
 
 export async function findDuplicateProblem(
@@ -376,6 +468,12 @@ export async function saveCalendarEvents(
     await tx.store.put(event);
   }
   await tx.done;
+  await mirrorCloudWrite(dbName, () =>
+    cloudSaveCalendarEvents(events, {
+      replace: options.replace,
+      replaceSource: options.replaceSource,
+    }),
+  );
 }
 
 export async function clearCalendarEvents(
@@ -383,6 +481,7 @@ export async function clearCalendarEvents(
 ): Promise<void> {
   const db = await openTrackerDb(dbName);
   await db.clear('calendarEvents');
+  await mirrorCloudWrite(dbName, () => cloudClearCalendarEvents());
 }
 
 export function normalizeTrickMethod(rawMethod: string): string {
@@ -442,6 +541,7 @@ export async function saveJavaTrick(
 ): Promise<JavaTrickRecord> {
   const db = await openTrackerDb(dbName);
   await db.put('javaTricks', trick);
+  await mirrorCloudWrite(dbName, () => cloudPutJavaTrick(trick));
   return trick;
 }
 
@@ -451,6 +551,7 @@ export async function deleteJavaTrick(
 ): Promise<void> {
   const db = await openTrackerDb(dbName);
   await db.delete('javaTricks', id);
+  await mirrorCloudWrite(dbName, () => cloudDeleteJavaTrick(id));
 }
 
 export async function bulkPutJavaTricks(
@@ -463,6 +564,9 @@ export async function bulkPutJavaTricks(
     await tx.store.put(trick);
   }
   await tx.done;
+  if (tricks.length > 0) {
+    await mirrorCloudWrite(dbName, () => cloudBulkPutJavaTricks(tricks));
+  }
 }
 
 export async function clearAllJavaTricks(
@@ -470,6 +574,7 @@ export async function clearAllJavaTricks(
 ): Promise<void> {
   const db = await openTrackerDb(dbName);
   await db.clear('javaTricks');
+  await mirrorCloudWrite(dbName, () => cloudClearJavaTricks());
 }
 
 export async function getAllPythonTricks(
@@ -493,6 +598,7 @@ export async function savePythonTrick(
 ): Promise<PythonTrickRecord> {
   const db = await openTrackerDb(dbName);
   await db.put('pythonTricks', trick);
+  await mirrorCloudWrite(dbName, () => cloudPutPythonTrick(trick));
   return trick;
 }
 
@@ -502,6 +608,7 @@ export async function deletePythonTrick(
 ): Promise<void> {
   const db = await openTrackerDb(dbName);
   await db.delete('pythonTricks', id);
+  await mirrorCloudWrite(dbName, () => cloudDeletePythonTrick(id));
 }
 
 export async function bulkPutPythonTricks(
@@ -514,6 +621,9 @@ export async function bulkPutPythonTricks(
     await tx.store.put(trick);
   }
   await tx.done;
+  if (tricks.length > 0) {
+    await mirrorCloudWrite(dbName, () => cloudBulkPutPythonTricks(tricks));
+  }
 }
 
 export async function clearAllPythonTricks(
@@ -521,6 +631,7 @@ export async function clearAllPythonTricks(
 ): Promise<void> {
   const db = await openTrackerDb(dbName);
   await db.clear('pythonTricks');
+  await mirrorCloudWrite(dbName, () => cloudClearPythonTricks());
 }
 
 function sanitizeSettings(raw?: Partial<AppSettings>): AppSettings {
@@ -571,6 +682,7 @@ export async function saveSettings(
     key: SETTINGS_RECORD_KEY,
     ...merged,
   });
+  await mirrorCloudWrite(dbName, () => cloudPutSettings(merged));
   return merged;
 }
 

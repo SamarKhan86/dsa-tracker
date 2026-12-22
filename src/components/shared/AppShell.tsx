@@ -7,12 +7,14 @@ import {
   LayoutDashboard,
   Library,
   ListTodo,
+  LogOut,
   Plus,
   RotateCcw,
   Terminal,
   X,
   type LucideIcon,
 } from 'lucide-react';
+import type { AuthUser } from '../../lib/cloudApi';
 
 export type AppTab =
   | 'queue'
@@ -30,6 +32,8 @@ export interface AppShellProps {
   overdueCount: number;
   tricksDueCount?: number;
   pythonTricksDueCount?: number;
+  cloudUser?: AuthUser | null;
+  onLogout?: () => void;
   onFocusQuickLog: () => void;
   children: ReactNode;
 }
@@ -119,6 +123,8 @@ export function AppShell({
   overdueCount,
   tricksDueCount = 0,
   pythonTricksDueCount = 0,
+  cloudUser = null,
+  onLogout,
   onFocusQuickLog,
   children,
 }: AppShellProps) {
@@ -328,6 +334,34 @@ export function AppShell({
                 ?
               </kbd>
             </button>
+
+            {cloudUser && onLogout ? (
+              <div className="inline-flex items-center gap-1 pl-1.5 ml-1 border-l border-[var(--border-default)]">
+                <span
+                  className="hidden xl:inline-flex items-center gap-1.5 text-[11px] text-[var(--text-secondary)] max-w-[140px] truncate"
+                  title={`Cloud synced as ${cloudUser.email}`}
+                >
+                  <span
+                    className="status-dot shrink-0"
+                    style={{ backgroundColor: 'var(--sem-green)' }}
+                    aria-hidden="true"
+                  />
+                  <span className="truncate">
+                    {cloudUser.displayName || cloudUser.email}
+                  </span>
+                </span>
+                <button
+                  type="button"
+                  onClick={onLogout}
+                  aria-label="Sign out"
+                  title={`Sign out (${cloudUser.email})`}
+                  className="btn btn-ghost btn-sm !px-2"
+                >
+                  <LogOut size={14} strokeWidth={1.75} aria-hidden="true" />
+                  <span className="hidden md:inline">Sign out</span>
+                </button>
+              </div>
+            ) : null}
           </div>
         </div>
       </header>
