@@ -5,10 +5,11 @@ import {
   type CalendarEventItem,
   type JavaTrickRecord,
   type ProblemRecord,
+  type PythonTrickRecord,
 } from '../types/models';
 
 export const DEFAULT_DB_NAME = 'dsa-tracker-db';
-export const DB_VERSION = 2;
+export const DB_VERSION = 3;
 
 const SETTINGS_RECORD_KEY = 'app';
 
@@ -42,6 +43,14 @@ export interface DsaTrackerDBSchema extends DBSchema {
   javaTricks: {
     key: string;
     value: JavaTrickRecord;
+    indexes: {
+      'by-nextRevisionDate': string;
+      'by-dateAdded': string;
+    };
+  };
+  pythonTricks: {
+    key: string;
+    value: PythonTrickRecord;
     indexes: {
       'by-nextRevisionDate': string;
       'by-dateAdded': string;
@@ -104,6 +113,12 @@ export function openTrackerDb(
         const tricksStore = db.createObjectStore('javaTricks', { keyPath: 'id' });
         tricksStore.createIndex('by-nextRevisionDate', 'nextRevisionDate', { unique: false });
         tricksStore.createIndex('by-dateAdded', 'dateAdded', { unique: false });
+      }
+
+      if (!db.objectStoreNames.contains('pythonTricks')) {
+        const pyTricksStore = db.createObjectStore('pythonTricks', { keyPath: 'id' });
+        pyTricksStore.createIndex('by-nextRevisionDate', 'nextRevisionDate', { unique: false });
+        pyTricksStore.createIndex('by-dateAdded', 'dateAdded', { unique: false });
       }
     },
     terminated() {
@@ -381,11 +396,11 @@ export function normalizeTrickMethod(rawMethod: string): string {
     .replace(/;+$/g, '');
 }
 
-export function matchDuplicateJavaTrick(
-  tricks: readonly JavaTrickRecord[],
+export function matchDuplicateTrick<T extends { id: string; method: string }>(
+  tricks: readonly T[],
   method: string,
   excludeId?: string,
-): JavaTrickRecord | undefined {
+): T | undefined {
   const target = normalizeTrickMethod(method);
   if (!target) {
     return undefined;
@@ -396,6 +411,14 @@ export function matchDuplicateJavaTrick(
     }
     return normalizeTrickMethod(trick.method) === target;
   });
+}
+
+export function matchDuplicateJavaTrick(
+  tricks: readonly JavaTrickRecord[],
+  method: string,
+  excludeId?: string,
+): JavaTrickRecord | undefined {
+  return matchDuplicateTrick(tricks, method, excludeId);
 }
 
 export async function getAllJavaTricks(
@@ -447,6 +470,57 @@ export async function clearAllJavaTricks(
 ): Promise<void> {
   const db = await openTrackerDb(dbName);
   await db.clear('javaTricks');
+}
+
+export async function getAllPythonTricks(
+  dbName: string = DEFAULT_DB_NAME,
+): Promise<PythonTrickRecord[]> {
+  const db = await openTrackerDb(dbName);
+  return db.getAll('pythonTricks');
+}
+
+export async function getPythonTrickById(
+  id: string,
+  dbName: string = DEFAULT_DB_NAME,
+): Promise<PythonTrickRecord | undefined> {
+  const db = await openTrackerDb(dbName);
+  return db.get('pythonTricks', id);
+}
+
+export async function savePythonTrick(
+  trick: PythonTrickRecord,
+  dbName: string = DEFAULT_DB_NAME,
+): Promise<PythonTrickRecord> {
+  const db = await openTrackerDb(dbName);
+  await db.put('pythonTricks', trick);
+  return trick;
+}
+
+export async function deletePythonTrick(
+  id: string,
+  dbName: string = DEFAULT_DB_NAME,
+): Promise<void> {
+  const db = await openTrackerDb(dbName);
+  await db.delete('pythonTricks', id);
+}
+
+export async function bulkPutPythonTricks(
+  tricks: readonly PythonTrickRecord[],
+  dbName: string = DEFAULT_DB_NAME,
+): Promise<void> {
+  const db = await openTrackerDb(dbName);
+  const tx = db.transaction('pythonTricks', 'readwrite');
+  for (const trick of tricks) {
+    await tx.store.put(trick);
+  }
+  await tx.done;
+}
+
+export async function clearAllPythonTricks(
+  dbName: string = DEFAULT_DB_NAME,
+): Promise<void> {
+  const db = await openTrackerDb(dbName);
+  await db.clear('pythonTricks');
 }
 
 function sanitizeSettings(raw?: Partial<AppSettings>): AppSettings {
@@ -527,6 +601,13 @@ export function createDatabase(dbName: string = DEFAULT_DB_NAME) {
     bulkPutJavaTricks: (tricks: readonly JavaTrickRecord[]) =>
       bulkPutJavaTricks(tricks, dbName),
     clearAllJavaTricks: () => clearAllJavaTricks(dbName),
+    getAllPythonTricks: () => getAllPythonTricks(dbName),
+    getPythonTrickById: (id: string) => getPythonTrickById(id, dbName),
+    savePythonTrick: (trick: PythonTrickRecord) => savePythonTrick(trick, dbName),
+    deletePythonTrick: (id: string) => deletePythonTrick(id, dbName),
+    bulkPutPythonTricks: (tricks: readonly PythonTrickRecord[]) =>
+      bulkPutPythonTricks(tricks, dbName),
+    clearAllPythonTricks: () => clearAllPythonTricks(dbName),
     getSettings: () => getSettings(dbName),
     saveSettings: (settings: Partial<AppSettings>) =>
       saveSettings(settings, dbName),

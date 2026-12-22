@@ -335,4 +335,59 @@ describe('App end-to-end persistence & core revision workflow', () => {
       await screen.findByText('Increments frequency count for a key cleanly.'),
     ).toBeInTheDocument();
   });
+
+  it('shows separate Python Tricks tab, persists additions without affecting DSA Solved Today', async () => {
+    const dbName = nextDbName();
+    const { unmount } = render(
+      <App
+        dbName={dbName}
+        today="2026-12-22"
+        leetcodeIndexUrl="/data/leetcode-index.json"
+      />,
+    );
+
+    const nav = await screen.findByRole('navigation', { name: /^Primary$/i });
+    fireEvent.click(within(nav).getByRole('button', { name: /Python Tricks/i }));
+
+    expect(
+      await screen.findByText('No Python tricks saved yet'),
+    ).toBeInTheDocument();
+
+    // Add a Python trick
+    fireEvent.change(screen.getByPlaceholderText(/Method \/ idiom/i), {
+      target: { value: 'defaultdict(list)' },
+    });
+    fireEvent.change(screen.getByPlaceholderText(/Purpose \(what it does\)/i), {
+      target: { value: 'Creates an empty list for missing dict keys.' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: /^Add$/i }));
+    expect(
+      await screen.findByText('Creates an empty list for missing dict keys.'),
+    ).toBeInTheDocument();
+
+    // Rate it -> should reschedule without affecting DSA Solved Today
+    const rateGroup = screen.getByRole('group', { name: 'Rate defaultdict(list)' });
+    fireEvent.click(within(rateGroup).getByRole('button', { name: 'Solved' }));
+    expect(await screen.findByText('1 rev')).toBeInTheDocument();
+
+    fireEvent.click(within(nav).getByRole('button', { name: /^Dashboard$/i }));
+    const solvedTodayCard = (await screen.findByText('Solved Today')).closest('div');
+    expect(solvedTodayCard?.parentElement?.textContent).toContain('0');
+
+    // Reload and confirm Python trick and revision count persisted
+    unmount();
+    render(
+      <App
+        dbName={dbName}
+        today="2026-12-22"
+        leetcodeIndexUrl="/data/leetcode-index.json"
+      />,
+    );
+    const nav2 = await screen.findByRole('navigation', { name: /^Primary$/i });
+    fireEvent.click(within(nav2).getByRole('button', { name: /Python Tricks/i }));
+    expect(
+      await screen.findByText('Creates an empty list for missing dict keys.'),
+    ).toBeInTheDocument();
+    expect(screen.getByText('1 rev')).toBeInTheDocument();
+  });
 });

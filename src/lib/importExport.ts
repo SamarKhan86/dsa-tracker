@@ -10,12 +10,15 @@ import {
   type JavaTrickCategory,
   type JavaTrickRecord,
   type ProblemRecord,
+  type PythonTrickCategory,
+  type PythonTrickRecord,
   type RevisionRating,
   type SolveMode,
+  type TrickRecord,
 } from '../types/models';
 import { matchDuplicateProblem } from '../db/database';
 import { addDays, getTodayDate, isValidDateString } from './dateUtils';
-import { JAVA_TRICK_CATEGORIES } from './javaTricksEngine';
+import { JAVA_TRICK_CATEGORIES, PYTHON_TRICK_CATEGORIES } from './javaTricksEngine';
 import { suggestInitialInterval } from './revisionEngine';
 import { getSafeExternalUrl } from './urlSafety';
 
@@ -50,6 +53,9 @@ const VALID_RATINGS = new Set<RevisionRating>([
   'independent',
 ]);
 const VALID_TRICK_CATEGORIES = new Set<JavaTrickCategory>(JAVA_TRICK_CATEGORIES);
+const VALID_PYTHON_TRICK_CATEGORIES = new Set<PythonTrickCategory>(
+  PYTHON_TRICK_CATEGORIES,
+);
 
 const CSV_HEADERS = [
   'id',
@@ -510,13 +516,19 @@ function validateJavaTrickAttempt(
   };
 }
 
-function validateJavaTrickRecord(
+function validateTrickRecord<TCategory extends string>(
   raw: unknown,
   index: number,
+  options: {
+    labelPrefix: string;
+    idPrefix: string;
+    validCategories: ReadonlySet<TCategory>;
+    fallbackCategory: TCategory;
+  },
   errors: string[],
   warnings: string[],
-): JavaTrickRecord | null {
-  const label = `Java trick #${index + 1}`;
+): TrickRecord<TCategory> | null {
+  const label = `${options.labelPrefix} #${index + 1}`;
   if (!isRecord(raw)) {
     errors.push(`${label}: expected an object.`);
     return null;
@@ -547,14 +559,14 @@ function validateJavaTrickRecord(
 
   const rawCategory =
     typeof raw.category === 'string' ? raw.category.trim() : '';
-  const category: JavaTrickCategory = VALID_TRICK_CATEGORIES.has(
-    rawCategory as JavaTrickCategory,
+  const category: TCategory = options.validCategories.has(
+    rawCategory as TCategory,
   )
-    ? (rawCategory as JavaTrickCategory)
-    : 'Streams / Misc';
-  if (rawCategory && !VALID_TRICK_CATEGORIES.has(rawCategory as JavaTrickCategory)) {
+    ? (rawCategory as TCategory)
+    : options.fallbackCategory;
+  if (rawCategory && !options.validCategories.has(rawCategory as TCategory)) {
     warnings.push(
-      `${label} ("${method}"): unknown category "${rawCategory}"; mapped to "Streams / Misc".`,
+      `${label} ("${method}"): unknown category "${rawCategory}"; mapped to "${options.fallbackCategory}".`,
     );
   }
 
@@ -599,7 +611,7 @@ function validateJavaTrickRecord(
     id:
       typeof raw.id === 'string' && raw.id.trim()
         ? raw.id.trim()
-        : generateId('trick'),
+        : generateId(options.idPrefix),
     method,
     purpose,
     category,
@@ -620,14 +632,15 @@ function validateJavaTrickRecord(
 }
 
 /**
- * Serializes problems, settings, and optional Java tricks into a versioned
- * `ExportBundle` JSON string.
+ * Serializes problems, settings, and optional Java/Python tricks into a
+ * versioned `ExportBundle` JSON string.
  */
 export function exportToJson(
   problems: readonly ProblemRecord[],
   settings: AppSettings = DEFAULT_APP_SETTINGS,
   exportedAt: string = new Date().toISOString(),
   javaTricks?: readonly JavaTrickRecord[],
+  pythonTricks?: readonly PythonTrickRecord[],
 ): string {
   const bundle: ExportBundle = {
     version: 1,
@@ -643,6 +656,7 @@ export function exportToJson(
         : {}),
     },
     ...(javaTricks !== undefined ? { javaTricks: [...javaTricks] } : {}),
+    ...(pythonTricks !== undefined ? { pythonTricks: [...pythonTricks] } : {}),
   };
   return JSON.stringify(bundle, null, 2);
 }
@@ -710,14 +724,49 @@ export function parseJsonImport(rawText: string): JsonImportResult {
     }
     validatedJavaTricks = [];
     for (let i = 0; i < parsed.javaTricks.length; i += 1) {
-      const valid = validateJavaTrickRecord(
+      const valid = validateTrickRecord(
         parsed.javaTricks[i],
         i,
+        {
+          labelPrefix: 'Java trick',
+          idPrefix: 'trick',
+          validCategories: VALID_TRICK_CATEGORIES,
+          fallbackCategory: 'Streams / Misc',
+        },
         errors,
         warnings,
       );
       if (valid) {
         validatedJavaTricks.push(valid);
+      }
+    }
+    if (errors.length > 0) {
+      return { ok: false, errors };
+    }
+  }
+
+  let validatedPythonTricks: PythonTrickRecord[] | undefined;
+  if (parsed.pythonTricks !== undefined) {
+    if (!Array.isArray(parsed.pythonTricks)) {
+      errors.push('Invalid "pythonTricks" field (expected an array).');
+      return { ok: false, errors };
+    }
+    validatedPythonTricks = [];
+    for (let i = 0; i < parsed.pythonTricks.length; i += 1) {
+      const valid = validateTrickRecord(
+        parsed.pythonTricks[i],
+        i,
+        {
+          labelPrefix: 'Python trick',
+          idPrefix: 'pytrick',
+          validCategories: VALID_PYTHON_TRICK_CATEGORIES,
+          fallbackCategory: 'Misc',
+        },
+        errors,
+        warnings,
+      );
+      if (valid) {
+        validatedPythonTricks.push(valid);
       }
     }
     if (errors.length > 0) {
@@ -739,6 +788,9 @@ export function parseJsonImport(rawText: string): JsonImportResult {
       settings,
       ...(validatedJavaTricks !== undefined
         ? { javaTricks: validatedJavaTricks }
+        : {}),
+      ...(validatedPythonTricks !== undefined
+        ? { pythonTricks: validatedPythonTricks }
         : {}),
     },
     warnings,

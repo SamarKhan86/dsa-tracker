@@ -405,4 +405,37 @@ describe('IndexedDB persistence (src/db/database.ts)', () => {
     await deleteJavaTrick('trick-1', dbName);
     expect(await getAllJavaTricks(dbName)).toEqual([]);
   });
+
+  it('persists pythonTricks CRUD and detects duplicate idioms', async () => {
+    const {
+      savePythonTrick,
+      getAllPythonTricks,
+      deletePythonTrick,
+      matchDuplicateTrick,
+    } = await import('./database');
+    const dbName = nextTestDbName();
+
+    const pyTrick = {
+      id: 'py-1',
+      method: 'defaultdict(list)',
+      purpose: 'Initializes missing dict keys with an empty list.',
+      category: 'Dict / Counter' as const,
+      dateAdded: '2026-12-22',
+      nextRevisionDate: '2026-12-23',
+      ladderStep: 0,
+      revisionCount: 0,
+      attempts: [],
+      createdAt: '2026-12-22T00:00:00.000Z',
+      updatedAt: '2026-12-22T00:00:00.000Z',
+    };
+
+    await savePythonTrick(pyTrick, dbName);
+    const list = await getAllPythonTricks(dbName);
+    expect(list).toHaveLength(1);
+    expect(matchDuplicateTrick(list, ' DEFAULTDICT( list ) ;')?.id).toBe('py-1');
+    expect(matchDuplicateTrick(list, 'defaultdict(list)', 'py-1')).toBeUndefined();
+
+    await deletePythonTrick('py-1', dbName);
+    expect(await getAllPythonTricks(dbName)).toEqual([]);
+  });
 });

@@ -24,13 +24,19 @@ import {
   parseJsonImport,
   type ImportMergeMode,
 } from '../../lib/importExport';
-import type { AppSettings, JavaTrickRecord, ProblemRecord } from '../../types/models';
+import type {
+  AppSettings,
+  JavaTrickRecord,
+  ProblemRecord,
+  PythonTrickRecord,
+} from '../../types/models';
 import { ConfirmDialog } from '../shared/ConfirmDialog';
 import type { ToastTone } from '../shared/ToastRegion';
 
 export interface DataSettingsViewProps {
   problems: ProblemRecord[];
   javaTricks?: JavaTrickRecord[];
+  pythonTricks?: PythonTrickRecord[];
   settings: AppSettings;
   calendarSync: UseCalendarSyncResult;
   onUpdateSettings: (patch: Partial<AppSettings>) => Promise<unknown> | void;
@@ -43,6 +49,10 @@ export interface DataSettingsViewProps {
     incoming: JavaTrickRecord[],
     mode: 'merge' | 'replace',
   ) => Promise<{ addedCount: number; mergedCount: number; totalCount: number }>;
+  onImportPythonTricks?: (
+    incoming: PythonTrickRecord[],
+    mode: 'merge' | 'replace',
+  ) => Promise<{ addedCount: number; mergedCount: number; totalCount: number }>;
   onResetAllProblems: () => Promise<void>;
   onNotify: (msg: string, tone?: ToastTone) => void;
 }
@@ -53,6 +63,7 @@ interface StagedImportPreview {
   ok: boolean;
   problems: ProblemRecord[];
   javaTricks?: JavaTrickRecord[];
+  pythonTricks?: PythonTrickRecord[];
   importedSettings?: Partial<AppSettings>;
   warnings: string[];
   errors: string[];
@@ -102,11 +113,13 @@ function formatSyncTime(iso: string): string {
 export function DataSettingsView({
   problems,
   javaTricks = [],
+  pythonTricks = [],
   settings,
   calendarSync,
   onUpdateSettings,
   onImportProblems,
   onImportJavaTricks,
+  onImportPythonTricks,
   onResetAllProblems,
   onNotify,
 }: DataSettingsViewProps) {
@@ -129,17 +142,27 @@ export function DataSettingsView({
     for (const p of problems) {
       attemptCount += p.attempts.length;
     }
-    const approxBytes = new Blob([JSON.stringify({ problems, javaTricks })]).size;
+    const approxBytes = new Blob([
+      JSON.stringify({ problems, javaTricks, pythonTricks }),
+    ]).size;
     const approxKb = Math.max(1, Math.round(approxBytes / 1024));
     return { attemptCount, approxKb };
-  }, [problems, javaTricks]);
+  }, [problems, javaTricks, pythonTricks]);
 
   const handleExportJson = () => {
-    const payload = exportToJson(problems, settings, undefined, javaTricks);
+    const payload = exportToJson(
+      problems,
+      settings,
+      undefined,
+      javaTricks,
+      pythonTricks,
+    );
     const filename = `recalldsa-backup-${getTodayDate()}.json`;
     triggerTextDownload(payload, filename, 'application/json;charset=utf-8');
-    const tricksSuffix =
-      javaTricks.length > 0 ? ` and ${javaTricks.length} Java tricks` : '';
+    const extras: string[] = [];
+    if (javaTricks.length > 0) extras.push(`${javaTricks.length} Java tricks`);
+    if (pythonTricks.length > 0) extras.push(`${pythonTricks.length} Python tricks`);
+    const tricksSuffix = extras.length > 0 ? ` and ${extras.join(', ')}` : '';
     onNotify(
       `Exported ${problems.length} problems${tricksSuffix} to ${filename}.`,
       'success',
@@ -255,6 +278,7 @@ export function DataSettingsView({
         ok: true,
         problems: res.bundle.problems,
         javaTricks: res.bundle.javaTricks,
+        pythonTricks: res.bundle.pythonTricks,
         importedSettings: res.bundle.settings,
         warnings: res.warnings,
         errors: [],
@@ -294,7 +318,16 @@ export function DataSettingsView({
           mergeMode,
         );
         if (tricksSummary.addedCount > 0 || tricksSummary.mergedCount > 0) {
-          tricksPart = ` · ${tricksSummary.addedCount} tricks added, ${tricksSummary.mergedCount} merged`;
+          tricksPart += ` · ${tricksSummary.addedCount} Java tricks added, ${tricksSummary.mergedCount} merged`;
+        }
+      }
+      if (staged.pythonTricks && onImportPythonTricks) {
+        const pySummary = await onImportPythonTricks(
+          staged.pythonTricks,
+          mergeMode,
+        );
+        if (pySummary.addedCount > 0 || pySummary.mergedCount > 0) {
+          tricksPart += ` · ${pySummary.addedCount} Python tricks added, ${pySummary.mergedCount} merged`;
         }
       }
       const parts: string[] = [];
@@ -391,7 +424,8 @@ export function DataSettingsView({
         </h1>
         <span className="font-mono-tabular text-[12px] text-[var(--text-muted)]">
           {problems.length} problems · {inventory.attemptCount} attempts
-          {javaTricks.length > 0 ? ` · ${javaTricks.length} Java tricks` : ''} · ~
+          {javaTricks.length > 0 ? ` · ${javaTricks.length} Java tricks` : ''}
+          {pythonTricks.length > 0 ? ` · ${pythonTricks.length} Python tricks` : ''} · ~
           {inventory.approxKb} KB in IndexedDB
         </span>
       </div>
@@ -603,6 +637,9 @@ export function DataSettingsView({
                     : ''}
                   {staged.javaTricks && staged.javaTricks.length > 0
                     ? ` · ${staged.javaTricks.length} Java tricks`
+                    : ''}
+                  {staged.pythonTricks && staged.pythonTricks.length > 0
+                    ? ` · ${staged.pythonTricks.length} Python tricks`
                     : ''}
                 </span>
               </div>

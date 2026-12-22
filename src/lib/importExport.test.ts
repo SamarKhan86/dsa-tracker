@@ -428,6 +428,38 @@ describe('importExport (JSON, RFC 4180 CSV, and deduplicated merge)', () => {
     expect(parsedLegacy.ok).toBe(true);
     if (parsedLegacy.ok) {
       expect(parsedLegacy.bundle.javaTricks).toBeUndefined();
+      expect(parsedLegacy.bundle.pythonTricks).toBeUndefined();
+    }
+
+    const pythonTricks = [
+      {
+        id: 'py-1',
+        method: 'Counter(nums)',
+        purpose: 'Counts element frequencies.',
+        category: 'Dict / Counter' as const,
+        example: 'freq = Counter(nums)',
+        dateAdded: '2026-12-22',
+        nextRevisionDate: '2026-12-23',
+        ladderStep: 0,
+        revisionCount: 0,
+        attempts: [],
+        createdAt: '2026-12-22T00:00:00.000Z',
+        updatedAt: '2026-12-22T00:00:00.000Z',
+      },
+    ];
+    const jsonWithBoth = exportToJson(
+      [],
+      undefined,
+      '2026-12-22T00:00:00.000Z',
+      tricks,
+      pythonTricks,
+    );
+    const parsedBoth = parseJsonImport(jsonWithBoth);
+    expect(parsedBoth.ok).toBe(true);
+    if (parsedBoth.ok) {
+      expect(parsedBoth.bundle.javaTricks).toHaveLength(1);
+      expect(parsedBoth.bundle.pythonTricks).toHaveLength(1);
+      expect(parsedBoth.bundle.pythonTricks?.[0].method).toBe('Counter(nums)');
     }
   });
 });

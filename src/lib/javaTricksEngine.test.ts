@@ -1,8 +1,11 @@
 import { describe, expect, it } from 'vitest';
+import type { PythonTrickRecord } from '../types/models';
 import {
   applyJavaTrickRevision,
+  applyTrickRevision,
   createStarterJavaTricks,
   mergeImportedJavaTricks,
+  mergeImportedTricks,
   partitionJavaTricks,
   STARTER_JAVA_TRICKS,
 } from './javaTricksEngine';
@@ -118,5 +121,36 @@ describe('javaTricksEngine', () => {
     expect(mapValues.notes).toBe('Imported note');
     expect(mapValues.attempts).toHaveLength(2);
     expect(new Set(merged.tricks.map((t) => t.id)).size).toBe(2);
+  });
+
+  it('supports generic applyTrickRevision and mergeImportedTricks for PythonTrickRecord', () => {
+    const py: PythonTrickRecord = {
+      id: 'py-1',
+      method: 'bisect_left(arr, x)',
+      purpose: 'Finds leftmost insertion index in a sorted list.',
+      category: 'Sorting / Bisect',
+      dateAdded: '2026-12-22',
+      nextRevisionDate: '2026-12-23',
+      ladderStep: 0,
+      revisionCount: 0,
+      attempts: [],
+      createdAt: '2026-12-22T00:00:00.000Z',
+      updatedAt: '2026-12-22T00:00:00.000Z',
+    };
+
+    const revised = applyTrickRevision(py, {
+      rating: 'independent',
+      date: '2026-12-23',
+      timestamp: '2026-12-23T08:00:00.000Z',
+    });
+    expect(revised.category).toBe('Sorting / Bisect');
+    expect(revised.ladderStep).toBe(1);
+    expect(revised.nextRevisionDate).toBe('2026-12-26');
+    expect(revised.revisionCount).toBe(1);
+
+    const merged = mergeImportedTricks([revised], [{ ...py, id: 'py-dup', notes: 'O(log n)' }], 'merge');
+    expect(merged.mergedCount).toBe(1);
+    expect(merged.tricks[0].category).toBe('Sorting / Bisect');
+    expect(merged.tricks[0].notes).toBe('O(log n)');
   });
 });

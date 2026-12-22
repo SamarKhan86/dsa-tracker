@@ -1,9 +1,11 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Check, Code2, Copy, Eye, EyeOff } from 'lucide-react';
 import { tokenizeJavaLines } from '../../lib/javaHighlight';
+import { tokenizePythonLines } from '../../lib/pythonHighlight';
 
 export interface JavaCodeViewerProps {
   code?: string;
+  language?: 'java' | 'python';
   timeComplexity?: string;
   spaceComplexity?: string;
   defaultHidden?: boolean;
@@ -12,11 +14,13 @@ export interface JavaCodeViewerProps {
 
 export function JavaCodeViewer({
   code,
+  language = 'java',
   timeComplexity,
   spaceComplexity,
   defaultHidden = false,
   compact = false,
 }: JavaCodeViewerProps) {
+  const langLabel = language === 'python' ? 'Python' : 'Java';
   const [revealed, setRevealed] = useState<boolean>(!defaultHidden);
   const [copied, setCopied] = useState<boolean>(false);
   const copyTimerRef = useRef<number | null>(null);
@@ -40,8 +44,10 @@ export function JavaCodeViewer({
     if (!hasCode || !revealed) {
       return [];
     }
-    return tokenizeJavaLines(normalizedCode);
-  }, [hasCode, normalizedCode, revealed]);
+    return language === 'python'
+      ? tokenizePythonLines(normalizedCode)
+      : tokenizeJavaLines(normalizedCode);
+  }, [hasCode, normalizedCode, revealed, language]);
 
   const handleCopy = async () => {
     if (!hasCode) return;
@@ -78,7 +84,7 @@ export function JavaCodeViewer({
         <div className="flex flex-wrap items-center gap-2 min-w-0">
           <span className="inline-flex items-center gap-1.5 font-mono text-xs font-medium text-[var(--text-primary)]">
             <Code2 size={14} strokeWidth={1.75} aria-hidden="true" />
-            Java
+            {langLabel}
           </span>
           {timeComplexity ? (
             <span
@@ -124,7 +130,9 @@ export function JavaCodeViewer({
               type="button"
               className="btn btn-ghost btn-xs"
               onClick={handleCopy}
-              aria-label={copied ? 'Java solution copied' : 'Copy Java solution'}
+              aria-label={
+                copied ? `${langLabel} solution copied` : `Copy ${langLabel} solution`
+              }
             >
               {copied ? (
                 <>
@@ -147,7 +155,7 @@ export function JavaCodeViewer({
           className="text-xs text-[var(--text-muted)]"
           style={{ padding: compact ? '8px 10px' : '12px' }}
         >
-          No Java solution saved yet.
+          No {langLabel} solution saved yet.
         </div>
       ) : !revealed ? (
         <div
@@ -158,7 +166,7 @@ export function JavaCodeViewer({
           }}
         >
           <span className="text-xs text-[var(--text-muted)]">
-            Java solution hidden for active recall
+            {langLabel} solution hidden for active recall
           </span>
           <button
             type="button"
@@ -166,7 +174,7 @@ export function JavaCodeViewer({
             onClick={() => setRevealed(true)}
           >
             <Eye size={13} strokeWidth={1.75} aria-hidden="true" />
-            Reveal Java solution
+            Reveal {langLabel} solution
           </button>
         </div>
       ) : (

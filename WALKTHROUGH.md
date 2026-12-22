@@ -60,6 +60,9 @@ Your list comes pre-seeded once with:
 - **Filters:** Switch between `All`, `Due`, and `Upcoming`, filter by category, or search across methods/purposes/snippets.
 - **Strict separation:** Java Tricks never affect your DSA `Solved Today`, Dashboard metrics, or Problem Library counts.
 
+### Python DSA Tricks (`g` then `p`)
+A matching separate tab for reusable Python methods and idioms (`defaultdict(list)`, `Counter(s)`, `heapq.heappush`, slicing, `bisect_left`, etc.) — starts cleanly empty, supports Python syntax highlighting on methods and snippets, Recall mode, 1-click ratings + Undo, its own IndexedDB store, and JSON backup inclusion.
+
 ---
 
 ## 3. Dashboard
@@ -102,7 +105,7 @@ Press `g` then `l` to search and filter your entire history:
 
 | Keys | Action |
 |---|---|
-| `g` then `q` / `t` / `d` / `l` / `c` / `s` | Go to Queue / Java Tricks / Dashboard / Library / Calendar / Data |
+| `g` then `q` / `t` / `p` / `d` / `l` / `c` / `s` | Go to Queue / Java Tricks / Python Tricks / Dashboard / Library / Calendar / Data |
 | `/` or `n` | Focus Quick-Log bar (or Library search when on Library) |
 | `Ctrl` + `Enter` | Submit Quick-Log, Java Trick, or save Drawer edits |
 | `j` / `↓` and `k` / `↑` | Move cursor through Queue rows |

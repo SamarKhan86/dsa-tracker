@@ -12,10 +12,11 @@ import {
 import { useCalendarSync } from './hooks/useCalendarSync';
 import { useJavaTricksStore } from './hooks/useJavaTricksStore';
 import { useLeetCodeIndex } from './hooks/useLeetCodeIndex';
+import { usePythonTricksStore } from './hooks/usePythonTricksStore';
 import { useTrackerStore } from './hooks/useTrackerStore';
 import type { DsaReminderCandidate } from './lib/calendarParser';
 import { addDays, getTodayDate } from './lib/dateUtils';
-import { partitionJavaTricks } from './lib/javaTricksEngine';
+import { partitionJavaTricks, partitionTricks } from './lib/javaTricksEngine';
 import { buildLeetCodeUrl } from './lib/leetcodeSearch';
 import { partitionRevisionQueue } from './lib/revisionEngine';
 import { mapLeetCodeTopicsToDsaTopics } from './lib/taxonomy';
@@ -60,6 +61,11 @@ const DataSettingsView = lazy(() =>
 const JavaTricksView = lazy(() =>
   import('./components/tricks/JavaTricksView').then((m) => ({
     default: m.JavaTricksView,
+  })),
+);
+const PythonTricksView = lazy(() =>
+  import('./components/tricks/PythonTricksView').then((m) => ({
+    default: m.PythonTricksView,
   })),
 );
 
@@ -137,6 +143,7 @@ export function App({ dbName, today: todayProp, leetcodeIndexUrl }: AppProps = {
 
   const store = useTrackerStore(dbName);
   const tricksStore = useJavaTricksStore(dbName, today);
+  const pythonTricksStore = usePythonTricksStore(dbName, today);
   const leetcodeIndex = useLeetCodeIndex(
     leetcodeIndexUrl ? { indexUrl: leetcodeIndexUrl } : undefined,
   );
@@ -185,6 +192,11 @@ export function App({ dbName, today: todayProp, leetcodeIndexUrl }: AppProps = {
     const q = partitionJavaTricks(tricksStore.tricks, today);
     return q.overdue.length + q.dueToday.length;
   }, [tricksStore.tricks, today]);
+
+  const pythonTricksDueCount = useMemo(() => {
+    const q = partitionTricks(pythonTricksStore.tricks, today);
+    return q.overdue.length + q.dueToday.length;
+  }, [pythonTricksStore.tricks, today]);
 
   const calendarCandidates = useMemo(
     () => calendarSync.extractCandidates(leetcodeIndex.index),
@@ -443,6 +455,7 @@ export function App({ dbName, today: todayProp, leetcodeIndexUrl }: AppProps = {
       dueCount={dueCount}
       overdueCount={overdueCount}
       tricksDueCount={tricksDueCount}
+      pythonTricksDueCount={pythonTricksDueCount}
       onFocusQuickLog={handleFocusQuickLog}
     >
       {showFatalError ? (
@@ -483,6 +496,22 @@ export function App({ dbName, today: todayProp, leetcodeIndexUrl }: AppProps = {
                 onDeleteTrick={tricksStore.deleteTrick}
                 onRateTrick={tricksStore.rateTrick}
                 onRestoreTrick={tricksStore.restoreTrick}
+                onNotify={pushToast}
+              />
+            </Suspense>
+          ) : null}
+
+          {activeTab === 'python-tricks' ? (
+            <Suspense fallback={viewFallback}>
+              <PythonTricksView
+                tricks={pythonTricksStore.tricks}
+                today={today}
+                loading={pythonTricksStore.loading}
+                onAddTrick={pythonTricksStore.addTrick}
+                onUpdateTrick={pythonTricksStore.updateTrick}
+                onDeleteTrick={pythonTricksStore.deleteTrick}
+                onRateTrick={pythonTricksStore.rateTrick}
+                onRestoreTrick={pythonTricksStore.restoreTrick}
                 onNotify={pushToast}
               />
             </Suspense>
@@ -564,11 +593,13 @@ export function App({ dbName, today: todayProp, leetcodeIndexUrl }: AppProps = {
               <DataSettingsView
                 problems={store.problems}
                 javaTricks={tricksStore.tricks}
+                pythonTricks={pythonTricksStore.tricks}
                 settings={store.settings}
                 calendarSync={calendarSync}
                 onUpdateSettings={store.updateSettings}
                 onImportProblems={handleImportProblems}
                 onImportJavaTricks={tricksStore.importTricks}
+                onImportPythonTricks={pythonTricksStore.importTricks}
                 onResetAllProblems={handleResetAllProblems}
                 onNotify={pushToast}
               />

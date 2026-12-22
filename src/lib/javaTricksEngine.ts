@@ -2,7 +2,9 @@ import type {
   JavaTrickAttempt,
   JavaTrickCategory,
   JavaTrickRecord,
+  PythonTrickCategory,
   RevisionRating,
+  TrickRecord,
 } from '../types/models';
 import { normalizeTrickMethod } from '../db/database';
 import { addDays, diffDays, getTodayDate } from './dateUtils';
@@ -18,6 +20,17 @@ export const JAVA_TRICK_CATEGORIES = [
   'Bit / Math',
   'Streams / Misc',
 ] as const satisfies readonly JavaTrickCategory[];
+
+export const PYTHON_TRICK_CATEGORIES = [
+  'Dict / Counter',
+  'Lists / Slicing',
+  'Sets / Tuples',
+  'Strings',
+  'Heap / Deque',
+  'Sorting / Bisect',
+  'Itertools / Math',
+  'Misc',
+] as const satisfies readonly PythonTrickCategory[];
 
 export interface StarterJavaTrickDef {
   id: string;
@@ -107,14 +120,14 @@ function generateAttemptId(): string {
 }
 
 /**
- * Applies a revision rating to a Java trick immutably.
+ * Applies a revision rating to a trick immutably.
  * Updates nextRevisionDate, ladderStep, revisionCount, and appends an attempt.
  * Never mutates `dateAdded` or `createdAt`.
  */
-export function applyJavaTrickRevision(
-  trick: JavaTrickRecord,
+export function applyTrickRevision<T extends TrickRecord<string>>(
+  trick: T,
   input: JavaTrickRevisionInput,
-): JavaTrickRecord {
+): T {
   const attemptDate = input.date ?? getTodayDate();
   const timestamp = input.timestamp ?? new Date().toISOString();
 
@@ -163,26 +176,36 @@ export function applyJavaTrickRevision(
   };
 }
 
-export interface PartitionedJavaTricks {
-  overdue: JavaTrickRecord[];
-  dueToday: JavaTrickRecord[];
-  upcoming: JavaTrickRecord[];
+export const applyJavaTrickRevision: <T extends TrickRecord<string>>(
+  trick: T,
+  input: JavaTrickRevisionInput,
+) => T = applyTrickRevision;
+
+export interface PartitionedTricks<T extends TrickRecord<string> = JavaTrickRecord> {
+  overdue: T[];
+  dueToday: T[];
+  upcoming: T[];
 }
 
-function compareTricksByDateThenMethod(a: JavaTrickRecord, b: JavaTrickRecord): number {
+export type PartitionedJavaTricks = PartitionedTricks<JavaTrickRecord>;
+
+function compareTricksByDateThenMethod(
+  a: Pick<TrickRecord<string>, 'nextRevisionDate' | 'method'>,
+  b: Pick<TrickRecord<string>, 'nextRevisionDate' | 'method'>,
+): number {
   if (a.nextRevisionDate !== b.nextRevisionDate) {
     return a.nextRevisionDate.localeCompare(b.nextRevisionDate);
   }
   return a.method.localeCompare(b.method);
 }
 
-export function partitionJavaTricks(
-  tricks: readonly JavaTrickRecord[],
+export function partitionTricks<T extends TrickRecord<string>>(
+  tricks: readonly T[],
   today: string = getTodayDate(),
-): PartitionedJavaTricks {
-  const overdue: JavaTrickRecord[] = [];
-  const dueToday: JavaTrickRecord[] = [];
-  const upcoming: JavaTrickRecord[] = [];
+): PartitionedTricks<T> {
+  const overdue: T[] = [];
+  const dueToday: T[] = [];
+  const upcoming: T[] = [];
 
   for (const trick of tricks) {
     if (trick.nextRevisionDate < today) {
@@ -201,12 +224,19 @@ export function partitionJavaTricks(
   return { overdue, dueToday, upcoming };
 }
 
-export interface MergeJavaTricksResult {
-  tricks: JavaTrickRecord[];
+export const partitionJavaTricks: <T extends TrickRecord<string>>(
+  tricks: readonly T[],
+  today?: string,
+) => PartitionedTricks<T> = partitionTricks;
+
+export interface MergeTricksResult<T extends TrickRecord<string> = JavaTrickRecord> {
+  tricks: T[];
   addedCount: number;
   mergedCount: number;
   totalCount: number;
 }
+
+export type MergeJavaTricksResult = MergeTricksResult<JavaTrickRecord>;
 
 function mergeAttemptLists(
   first: readonly JavaTrickAttempt[],
@@ -229,10 +259,10 @@ function mergeAttemptLists(
   });
 }
 
-function mergeTwoTricks(
-  existing: JavaTrickRecord,
-  incoming: JavaTrickRecord,
-): JavaTrickRecord {
+function mergeTwoTricks<T extends TrickRecord<string>>(
+  existing: T,
+  incoming: T,
+): T {
   const incomingIsNewer = incoming.updatedAt.localeCompare(existing.updatedAt) >= 0;
   const primary = incomingIsNewer ? incoming : existing;
   const secondary = incomingIsNewer ? existing : incoming;
@@ -269,12 +299,15 @@ function generateFallbackTrickId(): string {
   return `trick-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
 }
 
-export function mergeImportedJavaTricks(
-  existing: readonly JavaTrickRecord[],
-  incoming: readonly JavaTrickRecord[],
+export function mergeImportedTricks<T extends TrickRecord<string>>(
+  existing: readonly T[],
+  incoming: readonly T[],
   mode: 'merge' | 'replace',
-): MergeJavaTricksResult {
-  const base = mode === 'replace' ? [] : existing.map((t) => ({ ...t, attempts: [...t.attempts] }));
+): MergeTricksResult<T> {
+  const base: T[] =
+    mode === 'replace'
+      ? []
+      : existing.map((t) => ({ ...t, attempts: [...t.attempts] }));
   const byMethod = new Map<string, number>();
   const usedIds = new Set<string>();
 
@@ -300,7 +333,7 @@ export function mergeImportedJavaTricks(
         nextId = generateFallbackTrickId();
       }
       usedIds.add(nextId);
-      const copy: JavaTrickRecord = {
+      const copy: T = {
         ...item,
         id: nextId,
         attempts: [...item.attempts],
@@ -318,3 +351,9 @@ export function mergeImportedJavaTricks(
     totalCount: base.length,
   };
 }
+
+export const mergeImportedJavaTricks: <T extends TrickRecord<string>>(
+  existing: readonly T[],
+  incoming: readonly T[],
+  mode: 'merge' | 'replace',
+) => MergeTricksResult<T> = mergeImportedTricks;

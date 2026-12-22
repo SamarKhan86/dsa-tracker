@@ -9,11 +9,19 @@ import {
   ListTodo,
   Plus,
   RotateCcw,
+  Terminal,
   X,
   type LucideIcon,
 } from 'lucide-react';
 
-export type AppTab = 'queue' | 'tricks' | 'dashboard' | 'library' | 'calendar' | 'data';
+export type AppTab =
+  | 'queue'
+  | 'tricks'
+  | 'python-tricks'
+  | 'dashboard'
+  | 'library'
+  | 'calendar'
+  | 'data';
 
 export interface AppShellProps {
   activeTab: AppTab;
@@ -21,6 +29,7 @@ export interface AppShellProps {
   dueCount: number;
   overdueCount: number;
   tricksDueCount?: number;
+  pythonTricksDueCount?: number;
   onFocusQuickLog: () => void;
   children: ReactNode;
 }
@@ -35,10 +44,11 @@ interface NavItem {
 
 const NAV_ITEMS: readonly NavItem[] = [
   { id: 'queue', label: 'Queue', mobileLabel: 'Queue', shortcut: 'q', icon: ListTodo },
-  { id: 'tricks', label: 'Java Tricks', mobileLabel: 'Tricks', shortcut: 't', icon: Code2 },
+  { id: 'tricks', label: 'Java Tricks', mobileLabel: 'Java', shortcut: 't', icon: Code2 },
+  { id: 'python-tricks', label: 'Python Tricks', mobileLabel: 'Python', shortcut: 'p', icon: Terminal },
   { id: 'dashboard', label: 'Dashboard', mobileLabel: 'Dash', shortcut: 'd', icon: LayoutDashboard },
   { id: 'library', label: 'Library', mobileLabel: 'Library', shortcut: 'l', icon: Library },
-  { id: 'calendar', label: 'Calendar', mobileLabel: 'Calendar', shortcut: 'c', icon: Calendar },
+  { id: 'calendar', label: 'Calendar', mobileLabel: 'Cal', shortcut: 'c', icon: Calendar },
   { id: 'data', label: 'Data', mobileLabel: 'Data', shortcut: 's', icon: Database },
 ];
 
@@ -51,6 +61,7 @@ const SHORTCUT_GROUPS: ReadonlyArray<{
     items: [
       { keys: ['g', 'q'], description: 'Go to Queue' },
       { keys: ['g', 't'], description: 'Go to Java Tricks' },
+      { keys: ['g', 'p'], description: 'Go to Python Tricks' },
       { keys: ['g', 'd'], description: 'Go to Dashboard' },
       { keys: ['g', 'l'], description: 'Go to Library' },
       { keys: ['g', 'c'], description: 'Go to Calendar' },
@@ -107,6 +118,7 @@ export function AppShell({
   dueCount,
   overdueCount,
   tricksDueCount = 0,
+  pythonTricksDueCount = 0,
   onFocusQuickLog,
   children,
 }: AppShellProps) {
@@ -247,6 +259,8 @@ export function AppShell({
                 const isActive = activeTab === item.id;
                 const showDueBadge = item.id === 'queue' && dueCount > 0;
                 const showTricksBadge = item.id === 'tricks' && tricksDueCount > 0;
+                const showPythonBadge =
+                  item.id === 'python-tricks' && pythonTricksDueCount > 0;
                 return (
                   <button
                     key={item.id}
@@ -272,6 +286,14 @@ export function AppShell({
                         aria-label={`${tricksDueCount} Java tricks due`}
                       >
                         {tricksDueCount}
+                      </span>
+                    )}
+                    {showPythonBadge && (
+                      <span
+                        className="tag !h-[17px] !px-1.5 font-mono-tabular"
+                        aria-label={`${pythonTricksDueCount} Python tricks due`}
+                      >
+                        {pythonTricksDueCount}
                       </span>
                     )}
                   </button>
@@ -324,7 +346,8 @@ export function AppShell({
           const Icon = item.icon;
           const showDot =
             (item.id === 'queue' && dueCount > 0) ||
-            (item.id === 'tricks' && tricksDueCount > 0);
+            (item.id === 'tricks' && tricksDueCount > 0) ||
+            (item.id === 'python-tricks' && pythonTricksDueCount > 0);
           return (
             <button
               key={item.id}

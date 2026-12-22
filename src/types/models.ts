@@ -91,6 +91,16 @@ export type JavaTrickCategory =
   | 'Bit / Math'
   | 'Streams / Misc';
 
+export type PythonTrickCategory =
+  | 'Dict / Counter'
+  | 'Lists / Slicing'
+  | 'Sets / Tuples'
+  | 'Strings'
+  | 'Heap / Deque'
+  | 'Sorting / Bisect'
+  | 'Itertools / Math'
+  | 'Misc';
+
 export interface JavaTrickAttempt {
   id: string;
   date: string; // YYYY-MM-DD
@@ -100,11 +110,11 @@ export interface JavaTrickAttempt {
   scheduledNextDate: string; // YYYY-MM-DD
 }
 
-export interface JavaTrickRecord {
+export interface TrickRecord<TCategory extends string = string> {
   id: string;
   method: string;
   purpose: string;
-  category: JavaTrickCategory;
+  category: TCategory;
   example?: string;
   notes?: string;
   dateAdded: string; // YYYY-MM-DD
@@ -115,6 +125,10 @@ export interface JavaTrickRecord {
   createdAt: string; // ISO-8601 timestamp
   updatedAt: string; // ISO-8601 timestamp
 }
+
+export type JavaTrickRecord = TrickRecord<JavaTrickCategory>;
+
+export type PythonTrickRecord = TrickRecord<PythonTrickCategory>;
 
 export interface AppSettings {
   dailyRevisionCap: number;
@@ -130,6 +144,7 @@ export interface ExportBundle {
   problems: ProblemRecord[];
   settings: AppSettings;
   javaTricks?: JavaTrickRecord[];
+  pythonTricks?: PythonTrickRecord[];
 }
 
 export interface LocalCalendarSnapshotResponse {
