@@ -3,7 +3,7 @@
   "private": true,
   "version": "0.1.0",
   "type": "module",
-  "description": "Personal browser-only DSA Tracker & Revision Web App",
+  "description": "Personal DSA Tracker & Spaced-Repetition Revision Web App with Cloudflare D1 cloud sync",
   "scripts": {
     "dev": "vite",
     "build": "tsc --noEmit && vite build",

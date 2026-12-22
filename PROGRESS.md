@@ -1,11 +1,12 @@
 # RecallDSA — Progress & Architecture Log
 
 ## Product Summary
-Browser-only, local-first Personal DSA Tracker & Revision Web App tailored for LeetCode and Striver's A2Z DSA Sheet practice in Java. Zero backend, static deployable, dark developer-tool aesthetic (`#0b0d10` canvas, `#111419` elevated surfaces, `#242a35` 1px hairline borders, max 6px radii).
+Cloud-synced, local-first Personal DSA Tracker & Revision Web App tailored for LeetCode and Striver's A2Z DSA Sheet practice in Java, with separate Java & Python DSA Tricks revision tabs. Hosted on Cloudflare Workers + D1 (`recall-dsa-db`) with automatic fallback to local-only IndexedDB on static hosts (GitHub Pages). Dark developer-tool aesthetic (`#0b0d10` canvas, `#111419` elevated surfaces, `#242a35` 1px hairline borders, max 6px radii).
 
 ## Chosen Stack
 - **Runtime / UI**: React 19, TypeScript (strict), Vite 8, Tailwind CSS v4 (`@tailwindcss/vite`), `lucide-react`
-- **Persistence**: Browser IndexedDB via `idb` (`dsa-tracker-db`, v1)
+- **Persistence**: Cloudflare Workers + D1 (`recall-dsa-db`, `wrangler.jsonc`, `migrations/0001_initial.sql`) with IndexedDB offline cache via `idb` (`dsa-tracker-db`, v3)
+- **Authentication**: PBKDF2-SHA256 password hashing (100k iterations, 16-byte salt), 30-day `HttpOnly; Secure; SameSite=Lax` session cookies stored as SHA-256 hashes, same-origin CSRF checks
 - **Testing**: Vitest 5 + `jsdom` + `@testing-library/react` + `@testing-library/jest-dom` + `fake-indexeddb`
 - **Calendar Integration**:
   - Dev-only Vite middleware (`vite-plugins/localCalendar.ts`, `apply: 'serve'`) serving `GET /__local/gcalendar` from gitignored `.local/gcalendar-snapshot.json`
@@ -50,3 +51,10 @@ Browser-only, local-first Personal DSA Tracker & Revision Web App tailored for L
 - [x] Tracked calendar imports per `candidateKey` without inflating `Solved Today`, gated `/__local/gcalendar` behind `import.meta.env.DEV` (zero static prod 404s), lazy-loaded secondary tabs (0 Vite chunk warnings), and polished mobile `390px` rating grid & Dashboard heatmap balance.
 - [x] Scrubbed all test fixtures & docs to 100% synthetic data and rebuilt clean private git history (`0` privacy leaks verified across all files, `dist/`, and git history).
 - [x] Final verification: `npm run typecheck` PASS, `npm test` PASS (**21 files, 109/109 tests**), `npm run build` PASS (`dist/assets/index-*.js` ~395 kB / 119 kB gzip, 0 warnings).
+
+### Phase 5 — Java & Python DSA Tricks, GitHub Pages & Cloudflare Workers + D1 Cloud Sync (Completed)
+- [x] Fixed GitHub Pages static deployment (`base: './'` + `.github/workflows/deploy.yml`) as a local-only mirror at `https://samarkhan86.github.io/dsa-tracker/`.
+- [x] Added separate **Java DSA Tricks** (`g t`, pre-seeded once with 5 HashMap/Array/List methods) and **Python DSA Tricks** (`g p`) revision tabs backed by shared `src/components/tricks/TricksView.tsx`, `pythonHighlight.ts`, Recall mode, 1-click rating + Undo, and IndexedDB v3 stores (`javaTricks`, `pythonTricks`) included in JSON backups.
+- [x] Added Cloudflare Workers + D1 backend (`wrangler.jsonc`, `migrations/0001_initial.sql`, `worker/{types,auth,index}.ts`, `scripts/build-worker.mjs`) with 7 user-scoped tables, PBKDF2-SHA256 auth, write-through cloud sync (`src/lib/cloudApi.ts`, `src/db/database.ts`), `AuthScreen`, sidebar account pill, and one-click local-to-cloud migration banner.
+- [x] Deployed live via Wrangler to `https://recall-dsa.khansamar2005.workers.dev` and verified `GET /api/health` (`200`, `{"ok":true,"storage":"cloudflare-d1"}`) and `GET /` (`200`).
+- [x] Verified suite: `npm run typecheck` PASS, `npm test` PASS (**29 files, 132/132 tests**), `npm run build` PASS.

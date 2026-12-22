@@ -1,8 +1,9 @@
 # RecallDSA — Walkthrough & User Guide
 
-**Live App:** https://samarkhan86.github.io/dsa-tracker/
+**Live App (Cloud Sync):** https://recall-dsa.khansamar2005.workers.dev  
+**Static Local-Only Mirror:** https://samarkhan86.github.io/dsa-tracker/
 
-RecallDSA is a fast, browser-only DSA revision tracker designed for Java / LeetCode / Striver's A2Z practice. Everything persists locally in your browser's IndexedDB with zero login or backend required.
+RecallDSA is a fast DSA revision tracker designed for Java / LeetCode / Striver's A2Z practice (with separate Java and Python tricks tabs). On Cloudflare Workers, your progress syncs automatically to Cloudflare D1 behind a login screen so data persists across browsers and devices; on static hosts like GitHub Pages, it runs in local-only IndexedDB mode.
 
 ---
 
@@ -94,8 +95,9 @@ Press `g` then `l` to search and filter your entire history:
 - **Local Dev Read-Only Sync:** When running locally (`npm run dev`), `npm run sync:calendar` saves a read-only snapshot to gitignored `.local/gcalendar-snapshot.json` and surfaces an **Import DSA reminders** review wizard.
 
 ### Data & Settings (`g` then `s`)
-- Because storage is browser-local (IndexedDB), `localhost` and GitHub Pages keep **separate** databases.
-- **Export JSON** downloads problems, settings, **and your Java DSA Tricks** in one backup file.
+- **Cloud Sync & Account Login:** Sign up or sign in on `https://recall-dsa.khansamar2005.workers.dev` to sync problems, Java & Python tricks, settings, and calendar events to Cloudflare D1 (`recall-dsa-db`). Sign out anytime from the sidebar account pill. If you already have local browser data, use the one-click **Import to Cloud** banner after logging in.
+- Static hosts (`localhost` and GitHub Pages) keep browser-local IndexedDB databases with no login required.
+- **Export JSON** downloads problems, settings, **Java DSA Tricks, and Python DSA Tricks** in one backup file.
 - **Import JSON / CSV** previews new vs. matching duplicates before committing in **Merge (deduplicate)** or **Replace** mode.
 - Configure your **daily revision soft cap** (default `6/day`).
 
