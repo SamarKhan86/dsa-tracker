@@ -3,7 +3,6 @@
 A fast **DSA Tracker & Spaced-Repetition Revision Web App** built for solving LeetCode and Striver's A2Z DSA Sheet in Java (plus Python tricks).
 
 - **Live App (Cloudflare Workers + D1 cloud sync):** https://recall-dsa.khansamar2005.workers.dev
-- **Static Local-Only Mirror (GitHub Pages):** https://samarkhan86.github.io/dsa-tracker/
 - **Usage Guide:** See [WALKTHROUGH.md](./WALKTHROUGH.md) for the daily workflow and keyboard-first tips.
 
 ## Highlights

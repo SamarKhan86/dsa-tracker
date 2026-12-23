@@ -1,7 +1,6 @@
 # RecallDSA — Walkthrough & User Guide
 
-**Live App (Cloud Sync):** https://recall-dsa.khansamar2005.workers.dev  
-**Static Local-Only Mirror:** https://samarkhan86.github.io/dsa-tracker/
+**Live App (Cloud Sync):** https://recall-dsa.khansamar2005.workers.dev
 
 RecallDSA is a fast DSA revision tracker designed for Java / LeetCode / Striver's A2Z practice (with separate Java and Python tricks tabs). On Cloudflare Workers, your progress syncs automatically to Cloudflare D1 behind a login screen so data persists across browsers and devices; on static hosts like GitHub Pages, it runs in local-only IndexedDB mode.
 
