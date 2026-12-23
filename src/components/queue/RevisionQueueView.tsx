@@ -6,6 +6,7 @@ import {
   Undo2,
   X,
 } from 'lucide-react';
+import type { UseGfgIndexResult } from '../../hooks/useGfgIndex';
 import type { UseLeetCodeIndexResult } from '../../hooks/useLeetCodeIndex';
 import type {
   ApplySpreadOverdueResult,
@@ -42,6 +43,7 @@ export interface RevisionQueueViewProps {
   problems: ProblemRecord[];
   settings: AppSettings;
   leetcodeIndex: UseLeetCodeIndexResult;
+  gfgIndex?: UseGfgIndexResult;
   today: string;
   loading?: boolean;
   focusQuickLogSignal: number;
@@ -119,6 +121,7 @@ export function RevisionQueueView({
   problems,
   settings,
   leetcodeIndex,
+  gfgIndex,
   today,
   loading = false,
   focusQuickLogSignal,
@@ -467,6 +470,7 @@ export function RevisionQueueView({
       <QuickLogBar
         problems={problems}
         leetcodeIndex={leetcodeIndex}
+        gfgIndex={gfgIndex}
         today={today}
         focusSignal={combinedFocusSignal}
         onLogProblem={onLogProblem}

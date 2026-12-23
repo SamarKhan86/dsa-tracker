@@ -12,9 +12,12 @@ RecallDSA is a fast DSA revision tracker designed for Java / LeetCode / Striver'
 Open the app — you land directly on **Queue**, with the **Quick-Log bar** pinned at the top.
 
 ### Logging a solved problem
-1. Type a **LeetCode number** (`560`), **title** (`subarray sum`), or **paste a URL** (`https://leetcode.com/problems/contiguous-array/`).
-   - Suggestions come from a locally cached index of **4,151 LeetCode problems** — instant and offline-friendly.
-   - Non-LeetCode or Striver-only problems work manually too.
+1. Choose **LeetCode** or **GFG** in the platform selector beside the search box (pasting a `leetcode.com` or `geeksforgeeks.org/problems/...` URL auto-switches it for you).
+   - For **GFG**, a **Companies** toggle appears right next to the selector — turn it on to search by company (e.g. `google subarray`) and auto-attach company tags when saving, or turn it off to hide company tags without touching your manual tags.
+2. Type a **LeetCode number** (`560`), **title** (`subarray sum`), or **paste a URL** (`https://leetcode.com/problems/contiguous-array/` or `https://www.geeksforgeeks.org/problems/subarray-with-given-sum-1587115621/1`).
+   - Suggestions come from locally cached indexes of **4,151 LeetCode** and **2,921 GeeksforGeeks Practice** problems — instant and offline-friendly.
+   - Difficulty is auto-assigned from the catalog (GFG `Basic` maps to `Easy`); override it manually anytime inside **More details**.
+   - Non-indexed or Striver-only problems work manually too.
 2. Add a **1-line Pattern Trigger / Why I got stuck** (for example: `Prefix sum + freq HashMap (count sum - k)`). This is the line shown when you revise later.
 3. Choose **Solve mode** (`Independent` / `Hint`), **Confidence** (`1–5`), and optional **Time taken** (or start the built-in stopwatch while solving).
 4. Pick a **Next Revision** preset (`1d`, `3d`, `1w`, `2w`, `1m`, or `Custom`). The app auto-suggests an interval from your solve mode and confidence until you override it.

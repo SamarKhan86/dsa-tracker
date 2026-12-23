@@ -31,6 +31,7 @@ import {
   inferLadderStepForDays,
   suggestNextRevision,
 } from '../../lib/revisionEngine';
+import { isGfgProblemUrl, parseGfgUrl } from '../../lib/gfgSearch';
 import { parseLeetCodeUrl } from '../../lib/leetcodeSearch';
 import { getSafeExternalUrl } from '../../lib/urlSafety';
 import {
@@ -491,7 +492,7 @@ export function ProblemDetailDrawer({
 
     const nextSlug =
       validatedUrl !== problem.url
-        ? parseLeetCodeUrl(validatedUrl)?.slug
+        ? parseLeetCodeUrl(validatedUrl)?.slug ?? parseGfgUrl(validatedUrl)?.slug
         : problem.slug;
 
     setFormError(null);
@@ -692,6 +693,10 @@ export function ProblemDetailDrawer({
               {problem.leetcodeNumber !== undefined ? (
                 <span className="font-mono-tabular text-[12px] text-[var(--text-muted)] shrink-0">
                   #{problem.leetcodeNumber}
+                </span>
+              ) : isGfgProblemUrl(problem.url) ? (
+                <span className="font-mono-tabular text-[12px] text-[var(--text-muted)] shrink-0">
+                  GFG
                 </span>
               ) : null}
 

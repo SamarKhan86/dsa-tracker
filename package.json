@@ -13,8 +13,10 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "build:leetcode-index": "node scripts/build-leetcode-index.mjs",
+    "build:gfg-index": "node scripts/build-gfg-index.mjs",
     "sync:calendar": "node scripts/sync-gcalendar.mjs",
     "sync:leetcode": "node scripts/build-leetcode-index.mjs",
+    "sync:gfg": "node scripts/build-gfg-index.mjs",
     "sync:gcal": "node scripts/sync-gcalendar.mjs"
   },
   "dependencies": {

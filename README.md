@@ -9,7 +9,7 @@ A fast **DSA Tracker & Spaced-Repetition Revision Web App** built for solving Le
 ## Highlights
 
 - **Cloudflare Workers + D1 cloud sync**: Email/password accounts (PBKDF2-SHA256 hashing, 30-day `HttpOnly; SameSite=Lax` session cookies), automatic write-through sync to Cloudflare D1 (`recall-dsa-db`, 7-day Time Travel), IndexedDB offline cache, one-click migration of existing local browser data, plus full JSON, RFC 4180 CSV, and `.ics` import/export. Automatically falls back to local-only IndexedDB mode on static hosts (e.g., GitHub Pages).
-- **<15-second logging**: Pinned Quick-Log bar on the home Revision Queue with offline `<10ms` autocomplete across 4,151 LeetCode problems, URL paste autofill, live duplicate/revisit detection, optional stopwatch timer, and adaptive interval presets.
+- **<15-second logging**: Pinned Quick-Log bar on the home Revision Queue with a `LeetCode / GFG` platform selector, offline `<10ms` autocomplete across **4,151 LeetCode** and **2,921 GeeksforGeeks Practice** problems, a toggleable **Companies** tag filter/auto-tagger for GFG, URL paste autofill (with auto platform switching), live duplicate/revisit detection, optional stopwatch timer, and adaptive interval presets.
 - **1-click spaced repetition**: Rate due problems (`Forgot`, `Hint`, `Remembered`, `Solved`) right on the queue row with live next-date preview, post-click quick overrides (`1d / 3d / 1w / 2w / 1m / Custom`), 1-click Undo, and soft daily-load capping with `Spread Overdue`.
 - **Java & Python DSA Tricks**: Separate revision tabs (`g` then `t` / `g` then `p`) for reusable Java and Python methods/idioms with syntax highlighting, Recall mode, 1-click ratings + Undo, and JSON backup inclusion.
 - **Active-recall review**: Expand any queue row to see your Pattern Trigger ("why I got stuck"), personal notes, syntax-highlighted Java solution (hidden by default in Queue for active recall; open in Library), Big-O complexity, Striver A2Z step, related problem links, and full attempt timeline.
@@ -39,6 +39,7 @@ Open the local URL printed by Vite (usually `http://localhost:5173`).
 | `npx wrangler d1 migrations apply recall-dsa-db --remote` | Apply SQL migrations in `migrations/` to remote Cloudflare D1 |
 | `npm run preview` | Preview the production `dist/` build locally |
 | `npm run build:leetcode-index` | Refresh `public/data/leetcode-index.json` from LeetCode's public GraphQL metadata endpoint (no auth required) |
+| `npm run build:gfg-index` | Refresh `public/data/gfg-index.json` from GeeksforGeeks Practice's public explore API (no auth required) |
 | `npm run sync:calendar` | Optional: pull a **read-only** snapshot (`-30d` to `+90d`) via local `gcalendar readonly events` CLI into gitignored `.local/gcalendar-snapshot.json` |
 
 ## Privacy & Deployment

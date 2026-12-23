@@ -18,6 +18,7 @@ import {
   DSA_TOPICS,
   STRIVER_A2Z_STEPS,
 } from '../../lib/taxonomy';
+import { isGfgProblemUrl } from '../../lib/gfgSearch';
 import { getSafeExternalUrl } from '../../lib/urlSafety';
 import { CONFIDENCE_LABELS, ConfidenceBadge } from '../shared/ConfidencePicker';
 import { ConfirmDialog } from '../shared/ConfirmDialog';
@@ -791,7 +792,9 @@ export function ProblemLibraryView({
                       <td className="font-mono-tabular text-[12px] text-[var(--text-muted)]">
                         {problem.leetcodeNumber !== undefined
                           ? `#${problem.leetcodeNumber}`
-                          : '—'}
+                          : isGfgProblemUrl(problem.url)
+                            ? 'GFG'
+                            : '—'}
                       </td>
 
                       {/* Problem */}
@@ -993,6 +996,10 @@ export function ProblemLibraryView({
                       {problem.leetcodeNumber !== undefined ? (
                         <span className="font-mono-tabular text-[11px] text-[var(--text-muted)] shrink-0">
                           #{problem.leetcodeNumber}
+                        </span>
+                      ) : isGfgProblemUrl(problem.url) ? (
+                        <span className="font-mono-tabular text-[11px] text-[var(--text-muted)] shrink-0">
+                          GFG
                         </span>
                       ) : null}
                       <span className="text-[13px] font-medium text-[var(--text-primary)] truncate">

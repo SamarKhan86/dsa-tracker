@@ -228,6 +228,62 @@ describe('IndexedDB persistence (src/db/database.ts)', () => {
       )?.id,
     ).toBe('prob-gfg');
 
+    // GFG /problems/<slug>/1 vs practice.geeksforgeeks.org/problems/<slug>/0 deduplicate,
+    // and GFG problem sharing title with a LeetCode problem does NOT collide
+    const gfgPracticeProblem = makeProblem({
+      id: 'prob-gfg-subarray',
+      leetcodeNumber: undefined,
+      slug: 'subarray-with-given-sum-1587115621',
+      title: 'Subarray Sum Equals K',
+      url: 'https://www.geeksforgeeks.org/problems/subarray-with-given-sum-1587115621/1',
+    });
+    await bulkPutProblems([gfgPracticeProblem], dbName);
+    expect(
+      (
+        await findDuplicateProblem(
+          {
+            url: 'https://practice.geeksforgeeks.org/problems/subarray-with-given-sum-1587115621/0',
+          },
+          dbName,
+        )
+      )?.id,
+    ).toBe('prob-gfg-subarray');
+    expect(
+      (
+        await findDuplicateProblem(
+          {
+            title: 'Subarray Sum Equals K',
+            url: 'https://www.geeksforgeeks.org/problems/some-other-slug-999999/1',
+          },
+          dbName,
+        )
+      )?.id,
+    ).toBe('prob-gfg-subarray');
+    expect(
+      await findDuplicateProblem(
+        {
+          slug: 'two-sum-gfg-111',
+          title: 'Two Sum',
+          url: 'https://www.geeksforgeeks.org/problems/two-sum-gfg-111/1',
+        },
+        dbName,
+      ),
+    ).toBeUndefined();
+    const lcTwoSum = makeProblem({
+      id: 'prob-lc-1',
+      leetcodeNumber: 1,
+      slug: 'two-sum',
+      title: 'Two Sum',
+      url: 'https://leetcode.com/problems/two-sum/',
+    });
+    expect(
+      matchDuplicateProblem([lcTwoSum], {
+        slug: 'two-sum',
+        title: 'Two Sum',
+        url: 'https://www.geeksforgeeks.org/problems/two-sum/1',
+      }),
+    ).toBeUndefined();
+
     // Match by normalized title including leading LC number prefix (delimited & space-only #560)
     expect(
       (

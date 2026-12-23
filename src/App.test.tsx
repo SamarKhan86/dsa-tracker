@@ -2,6 +2,7 @@ import 'fake-indexeddb/auto';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { closeTrackerDb, getAllProblems, saveCalendarEvents } from './db/database';
+import { resetGfgIndexCache } from './hooks/useGfgIndex';
 import { resetLeetCodeIndexCache } from './hooks/useLeetCodeIndex';
 import { ErrorBoundary } from './components/shared/ErrorBoundary';
 import { App } from './App';
@@ -31,8 +32,22 @@ function nextDbName(): string {
   return name;
 }
 
+const MOCK_GFG_INDEX = {
+  version: 1,
+  source: 'test-fixture',
+  generatedAt: '2026-12-23T00:00:00.000Z',
+  count: 2,
+  topics: ['Arrays', 'Prefix Sum', 'Searching'],
+  companies: ['Amazon', 'Google', 'Visa'],
+  problems: [
+    [701236, 'Indexes of Subarray Sum', 'subarray-with-given-sum-1587115621', 2, [0, 1, 2], [0, 1, 2]],
+    [700101, 'Print Elements of Array', 'print-elements-of-array4910', 0, [0], [0]],
+  ],
+};
+
 beforeEach(() => {
   resetLeetCodeIndexCache();
+  resetGfgIndexCache();
 
   vi.stubGlobal(
     'fetch',
@@ -41,6 +56,14 @@ beforeEach(() => {
       if (url.includes('leetcode-index.json')) {
         return Promise.resolve(
           new Response(JSON.stringify(MOCK_LEETCODE_INDEX), {
+            status: 200,
+            headers: { 'Content-Type': 'application/json' },
+          }),
+        );
+      }
+      if (url.includes('gfg-index.json')) {
+        return Promise.resolve(
+          new Response(JSON.stringify(MOCK_GFG_INDEX), {
             status: 200,
             headers: { 'Content-Type': 'application/json' },
           }),

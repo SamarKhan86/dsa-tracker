@@ -7,6 +7,7 @@ import {
   within,
 } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi, type Mock } from 'vitest';
+import type { UseGfgIndexResult } from '../../hooks/useGfgIndex';
 import type { UseLeetCodeIndexResult } from '../../hooks/useLeetCodeIndex';
 import type {
   ApplySpreadOverdueResult,
@@ -14,6 +15,12 @@ import type {
   LogProblemResult,
   RateRevisionResult,
 } from '../../hooks/useTrackerStore';
+import {
+  findGfgProblemBySlug,
+  parseGfgUrl,
+  searchGfgProblems,
+  type GfgProblemMeta,
+} from '../../lib/gfgSearch';
 import {
   findProblemByNumber,
   findProblemBySlug,
@@ -64,6 +71,41 @@ const MOCK_LC_INDEX: LeetCodeProblemMeta[] = [
     topics: ['Array', 'Prefix Sum'],
   },
 ];
+
+const MOCK_GFG_INDEX: GfgProblemMeta[] = [
+  {
+    id: 701236,
+    title: 'Indexes of Subarray Sum',
+    slug: 'subarray-with-given-sum-1587115621',
+    difficulty: 'Medium',
+    gfgDifficulty: 'Medium',
+    topics: ['Arrays', 'Prefix Sum', 'Searching'],
+    companies: ['Amazon', 'Facebook', 'Google', 'Visa'],
+  },
+  {
+    id: 700101,
+    title: 'Print Elements of Array',
+    slug: 'print-elements-of-array4910',
+    difficulty: 'Easy',
+    gfgDifficulty: 'Basic',
+    topics: ['Arrays'],
+    companies: ['Flipkart'],
+  },
+];
+
+function createMockGfgIndex(
+  items: GfgProblemMeta[] = MOCK_GFG_INDEX,
+): UseGfgIndexResult {
+  return {
+    index: items,
+    loading: false,
+    error: null,
+    search: (query, options) => searchGfgProblems(items, query, options),
+    findBySlug: (slug) => findGfgProblemBySlug(items, slug),
+    parseUrl: (url) => parseGfgUrl(url),
+    reload: vi.fn().mockResolvedValue(undefined),
+  };
+}
 
 function createMockLeetCodeIndex(
   items: LeetCodeProblemMeta[] = MOCK_LC_INDEX,
@@ -236,6 +278,7 @@ function renderQueueView(options: {
       problems={problems}
       settings={settings}
       leetcodeIndex={createMockLeetCodeIndex()}
+      gfgIndex={createMockGfgIndex()}
       today={TODAY}
       focusQuickLogSignal={0}
       onLogProblem={onLogProblem}
@@ -262,6 +305,7 @@ function renderQueueView(options: {
 
 afterEach(() => {
   vi.useRealTimers();
+  window.localStorage.clear();
 });
 
 describe('RevisionQueueView', () => {
@@ -269,7 +313,7 @@ describe('RevisionQueueView', () => {
     const { onLogProblem } = renderQueueView({ problems: [] });
 
     const searchInput = screen.getByRole('combobox', {
-      name: /Log LeetCode number, problem title, or URL/i,
+      name: /Log LeetCode or GFG problem number, title, or URL/i,
     });
     fireEvent.change(searchInput, { target: { value: '560' } });
 
@@ -279,7 +323,7 @@ describe('RevisionQueueView', () => {
     fireEvent.mouseDown(option);
 
     expect(searchInput).toHaveValue('#560 Subarray Sum Equals K');
-    expect(screen.getByLabelText('Difficulty')).toHaveValue('Medium');
+    expect(screen.getByLabelText('Platform')).toHaveValue('leetcode');
     expect(screen.getByRole('button', { name: /Arrays, Hashing/i })).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('button', { name: /^Save$/i }));
@@ -305,7 +349,7 @@ describe('RevisionQueueView', () => {
     const { onLogProblem } = renderQueueView({ problems: [] });
 
     const searchInput = screen.getByRole('combobox', {
-      name: /Log LeetCode number, problem title, or URL/i,
+      name: /Log LeetCode or GFG problem number, title, or URL/i,
     });
 
     // 1. Paste LeetCode URL -> instant autofill
@@ -324,10 +368,11 @@ describe('RevisionQueueView', () => {
       url: 'https://leetcode.com/problems/subarray-sum-equals-k/',
     });
 
-    // 2. Manual non-LeetCode entry fallback
+    // 2. Manual non-LeetCode entry fallback (Difficulty override inside More details)
     fireEvent.change(searchInput, {
       target: { value: 'Allocate Minimum Pages' },
     });
+    fireEvent.click(screen.getByRole('button', { name: /More details/i }));
     fireEvent.change(screen.getByLabelText('Difficulty'), {
       target: { value: 'Hard' },
     });
@@ -359,7 +404,7 @@ describe('RevisionQueueView', () => {
     });
 
     const searchInput = screen.getByRole('combobox', {
-      name: /Log LeetCode number, problem title, or URL/i,
+      name: /Log LeetCode or GFG problem number, title, or URL/i,
     });
     fireEvent.change(searchInput, { target: { value: '560' } });
     fireEvent.mouseDown(
@@ -586,7 +631,7 @@ describe('RevisionQueueView', () => {
 
     // QuickLogBar rejects javascript: URL in Details Problem URL input
     const searchInput = screen.getByRole('combobox', {
-      name: /Log LeetCode number, problem title, or URL/i,
+      name: /Log LeetCode or GFG problem number, title, or URL/i,
     });
     fireEvent.change(searchInput, { target: { value: 'Custom Safe Title' } });
 
@@ -699,13 +744,14 @@ describe('RevisionQueueView', () => {
     renderQueueView({ problems: [] });
 
     const searchInput = screen.getByRole('combobox', {
-      name: /Log LeetCode number, problem title, or URL/i,
+      name: /Log LeetCode or GFG problem number, title, or URL/i,
     });
     fireEvent.change(searchInput, { target: { value: '1' } });
     fireEvent.mouseDown(
       await screen.findByRole('option', { name: /#1\s*Two Sum/i }),
     );
 
+    fireEvent.click(screen.getByRole('button', { name: /More details/i }));
     expect(screen.getByLabelText('Difficulty')).toHaveValue('Easy');
     expect(
       screen.getByRole('button', { name: /Arrays, Hashing/i }),
@@ -716,5 +762,117 @@ describe('RevisionQueueView', () => {
     expect(searchInput).toHaveValue('');
     expect(screen.getByLabelText('Difficulty')).toHaveValue('Medium');
     expect(screen.getByRole('button', { name: /^Topics$/i })).toBeInTheDocument();
+  });
+
+  it('switches to GFG platform, shows Companies toggle, autocompletes Basic->Easy and Medium problems', async () => {
+    const { onLogProblem } = renderQueueView({ problems: [] });
+
+    expect(screen.queryByRole('button', { name: /^Companies$/i })).not.toBeInTheDocument();
+
+    fireEvent.change(screen.getByLabelText('Platform'), {
+      target: { value: 'gfg' },
+    });
+    expect(screen.getByRole('button', { name: /^Companies$/i })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    );
+
+    const searchInput = screen.getByRole('combobox', {
+      name: /Log LeetCode or GFG problem number, title, or URL/i,
+    });
+    fireEvent.change(searchInput, { target: { value: 'Print Elements' } });
+
+    const basicOption = await screen.findByRole('option', {
+      name: /GFG\s*Print Elements of Array/i,
+    });
+    expect(within(basicOption).getByText('Basic')).toBeInTheDocument();
+    expect(within(basicOption).getByText(/Flipkart/i)).toBeInTheDocument();
+    fireEvent.mouseDown(basicOption);
+
+    fireEvent.click(screen.getByRole('button', { name: /^Save$/i }));
+    await waitFor(() => expect(onLogProblem).toHaveBeenCalledTimes(1));
+
+    const [payload] = onLogProblem.mock.calls[0];
+    expect(payload.leetcodeNumber).toBeUndefined();
+    expect(payload).toMatchObject({
+      slug: 'print-elements-of-array4910',
+      title: 'Print Elements of Array',
+      url: 'https://www.geeksforgeeks.org/problems/print-elements-of-array4910/1',
+      difficulty: 'Easy',
+      topics: ['Arrays'],
+      customTags: ['Flipkart'],
+    });
+  });
+
+  it('toggles GFG company tags in search and auto-tagging without removing manual tags', async () => {
+    const { onLogProblem } = renderQueueView({ problems: [] });
+
+    fireEvent.change(screen.getByLabelText('Platform'), {
+      target: { value: 'gfg' },
+    });
+    const searchInput = screen.getByRole('combobox', {
+      name: /Log LeetCode or GFG problem number, title, or URL/i,
+    });
+    const companiesBtn = screen.getByRole('button', { name: /^Companies$/i });
+
+    // Search by company when ON -> finds match
+    fireEvent.change(searchInput, { target: { value: 'google' } });
+    const option = await screen.findByRole('option', {
+      name: /Indexes of Subarray Sum/i,
+    });
+    fireEvent.mouseDown(option);
+
+    // Add a manual tag inside More details (placeholder hides when chips are already present)
+    fireEvent.click(screen.getByRole('button', { name: /More details/i }));
+    const tagInput = screen.getByText('Custom Tags').parentElement?.querySelector('input');
+    expect(tagInput).toBeInstanceOf(HTMLInputElement);
+    fireEvent.change(tagInput!, { target: { value: 'my-manual-tag' } });
+    fireEvent.keyDown(tagInput!, { key: 'Enter' });
+
+    // Toggle Companies OFF -> removes auto company tags, preserves manual tag
+    fireEvent.click(companiesBtn);
+    expect(companiesBtn).toHaveAttribute('aria-pressed', 'false');
+
+    fireEvent.click(screen.getByRole('button', { name: /^Save$/i }));
+    await waitFor(() => expect(onLogProblem).toHaveBeenCalledTimes(1));
+    expect(onLogProblem.mock.calls[0][0].customTags).toEqual(['my-manual-tag']);
+
+    // Search by company when OFF -> no match
+    fireEvent.change(searchInput, { target: { value: 'google' } });
+    expect(screen.queryByRole('option', { name: /Indexes of Subarray Sum/i })).not.toBeInTheDocument();
+  });
+
+  it('auto-switches Platform to GFG when pasting a geeksforgeeks.org problem URL', async () => {
+    const { onLogProblem } = renderQueueView({ problems: [] });
+
+    const platformSelect = screen.getByLabelText('Platform');
+    expect(platformSelect).toHaveValue('leetcode');
+
+    const searchInput = screen.getByRole('combobox', {
+      name: /Log LeetCode or GFG problem number, title, or URL/i,
+    });
+    fireEvent.change(searchInput, {
+      target: {
+        value: 'https://practice.geeksforgeeks.org/problems/subarray-with-given-sum-1587115621/0',
+      },
+    });
+
+    expect(platformSelect).toHaveValue('gfg');
+    expect(searchInput).toHaveValue('Indexes of Subarray Sum');
+
+    fireEvent.click(screen.getByRole('button', { name: /^Save$/i }));
+    await waitFor(() => expect(onLogProblem).toHaveBeenCalledTimes(1));
+    expect(onLogProblem.mock.calls[0][0]).toMatchObject({
+      slug: 'subarray-with-given-sum-1587115621',
+      url: 'https://www.geeksforgeeks.org/problems/subarray-with-given-sum-1587115621/1',
+      difficulty: 'Medium',
+      topics: ['Arrays'],
+    });
+    expect(onLogProblem.mock.calls[0][0].customTags).toEqual([
+      'Amazon',
+      'Facebook',
+      'Google',
+      'Visa',
+    ]);
   });
 });

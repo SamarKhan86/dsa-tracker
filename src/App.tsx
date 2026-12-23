@@ -10,6 +10,7 @@ import {
   type ToastTone,
 } from './components/shared/ToastRegion';
 import { useCalendarSync } from './hooks/useCalendarSync';
+import { useGfgIndex } from './hooks/useGfgIndex';
 import { useJavaTricksStore } from './hooks/useJavaTricksStore';
 import { useLeetCodeIndex } from './hooks/useLeetCodeIndex';
 import { usePythonTricksStore } from './hooks/usePythonTricksStore';
@@ -93,6 +94,7 @@ export interface AppProps {
   dbName?: string;
   today?: string;
   leetcodeIndexUrl?: string;
+  gfgIndexUrl?: string;
   enableCloudAuth?: boolean;
 }
 
@@ -163,6 +165,7 @@ interface WorkspaceProps {
   dbName?: string;
   today?: string;
   leetcodeIndexUrl?: string;
+  gfgIndexUrl?: string;
   cloudUser?: AuthUser | null;
   onLogout?: () => void;
   cloudSyncErrorSignal?: string | null;
@@ -179,6 +182,7 @@ function RecallDsaWorkspace({
   dbName,
   today: todayProp,
   leetcodeIndexUrl,
+  gfgIndexUrl,
   cloudUser = null,
   onLogout,
   cloudSyncErrorSignal = null,
@@ -191,6 +195,9 @@ function RecallDsaWorkspace({
   const pythonTricksStore = usePythonTricksStore(dbName, today);
   const leetcodeIndex = useLeetCodeIndex(
     leetcodeIndexUrl ? { indexUrl: leetcodeIndexUrl } : undefined,
+  );
+  const gfgIndex = useGfgIndex(
+    gfgIndexUrl ? { indexUrl: gfgIndexUrl } : undefined,
   );
   const calendarSync = useCalendarSync(dbName ? { dbName } : undefined);
 
@@ -628,6 +635,7 @@ function RecallDsaWorkspace({
               problems={store.problems}
               settings={store.settings}
               leetcodeIndex={leetcodeIndex}
+              gfgIndex={gfgIndex}
               today={today}
               loading={store.loading}
               focusQuickLogSignal={focusQuickLogSignal}
@@ -793,6 +801,7 @@ export function App({
   dbName,
   today,
   leetcodeIndexUrl,
+  gfgIndexUrl,
   enableCloudAuth,
 }: AppProps = {}) {
   const shouldProbeCloud = enableCloudAuth ?? dbName === undefined;
@@ -919,6 +928,7 @@ export function App({
       dbName={effectiveDbName}
       today={today}
       leetcodeIndexUrl={leetcodeIndexUrl}
+      gfgIndexUrl={gfgIndexUrl}
       cloudUser={status === 'ready' ? cloudUser : null}
       onLogout={status === 'ready' ? () => void handleLogout() : undefined}
       cloudSyncErrorSignal={cloudSyncError}

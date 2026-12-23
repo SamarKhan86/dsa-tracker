@@ -8,6 +8,7 @@ import {
   type KeyboardEvent,
 } from 'react';
 import {
+  Building2,
   Check,
   ChevronDown,
   ChevronUp,
@@ -21,6 +22,7 @@ import {
   X,
 } from 'lucide-react';
 import { matchDuplicateProblem } from '../../db/database';
+import type { UseGfgIndexResult } from '../../hooks/useGfgIndex';
 import type { UseLeetCodeIndexResult } from '../../hooks/useLeetCodeIndex';
 import { useStopwatch } from '../../hooks/useStopwatch';
 import type {
@@ -28,6 +30,12 @@ import type {
   LogProblemResult,
 } from '../../hooks/useTrackerStore';
 import { addDays, formatShortDate, isValidDateString } from '../../lib/dateUtils';
+import {
+  buildGfgUrl,
+  isGfgProblemUrl,
+  parseGfgUrl,
+  type GfgProblemMeta,
+} from '../../lib/gfgSearch';
 import {
   buildLeetCodeUrl,
   type LeetCodeProblemMeta,
@@ -54,9 +62,12 @@ import {
 } from '../shared/TaxonomyPicker';
 import type { ToastTone } from '../shared/ToastRegion';
 
+export type ProblemPlatform = 'leetcode' | 'gfg';
+
 export interface QuickLogBarProps {
   problems: ProblemRecord[];
   leetcodeIndex: UseLeetCodeIndexResult;
+  gfgIndex?: UseGfgIndexResult;
   today: string;
   focusSignal: number;
   onLogProblem: (
@@ -65,6 +76,94 @@ export interface QuickLogBarProps {
   ) => Promise<LogProblemResult>;
   onSelectProblem: (problemId: string) => void;
   onNotify: (msg: string, tone?: ToastTone) => void;
+}
+
+type SelectedCatalogMeta =
+  | { platform: 'leetcode'; meta: LeetCodeProblemMeta }
+  | { platform: 'gfg'; meta: GfgProblemMeta };
+
+const GFG_COMPANIES_STORAGE_KEY = 'recall-dsa:gfg-company-tags';
+const MAX_AUTO_COMPANY_TAGS = 8;
+
+const EMPTY_GFG_INDEX: UseGfgIndexResult = {
+  index: [],
+  loading: false,
+  error: null,
+  search: () => [],
+  findBySlug: () => undefined,
+  parseUrl: parseGfgUrl,
+  reload: async () => undefined,
+};
+
+function readSavedIncludeGfgCompanies(): boolean {
+  try {
+    const raw = window.localStorage.getItem(GFG_COMPANIES_STORAGE_KEY);
+    if (raw === 'false') return false;
+    return true;
+  } catch {
+    return true;
+  }
+}
+
+function writeSavedIncludeGfgCompanies(value: boolean): void {
+  try {
+    window.localStorage.setItem(GFG_COMPANIES_STORAGE_KEY, String(value));
+  } catch {
+    // Ignore storage errors (private mode, quota, etc.)
+  }
+}
+
+function pickGfgCompanyTags(
+  companies: readonly string[] | undefined,
+  queryText: string,
+): string[] {
+  if (!companies || companies.length === 0) return [];
+  const qNorm = queryText.trim().toLowerCase();
+  const qTokens = qNorm.split(/[^a-z0-9]+/).filter((t) => t.length >= 2);
+  const scored: Array<{ name: string; hit: number; idx: number }> = [];
+  const seen = new Set<string>();
+
+  for (let i = 0; i < companies.length; i++) {
+    const clean = companies[i].trim();
+    if (!clean) continue;
+    const lower = clean.toLowerCase();
+    if (seen.has(lower)) continue;
+    seen.add(lower);
+
+    let hit = 0;
+    if (qTokens.length > 0) {
+      for (const tok of qTokens) {
+        if (lower === tok) {
+          hit = 3;
+          break;
+        }
+        if (lower.startsWith(tok)) hit = Math.max(hit, 2);
+        else if (lower.includes(tok)) hit = Math.max(hit, 1);
+      }
+    }
+    scored.push({ name: clean, hit, idx: i });
+  }
+
+  scored.sort((a, b) => b.hit - a.hit || a.idx - b.idx);
+  return scored.slice(0, MAX_AUTO_COMPANY_TAGS).map((s) => s.name);
+}
+
+function syncCompanyTags(
+  currentTags: readonly string[],
+  prevAuto: readonly string[],
+  nextAuto: readonly string[],
+): string[] {
+  const prevSet = new Set(prevAuto.map((t) => t.toLowerCase()));
+  const kept = currentTags.filter((t) => !prevSet.has(t.toLowerCase()));
+  const seen = new Set(kept.map((t) => t.toLowerCase()));
+  for (const tag of nextAuto) {
+    const lower = tag.toLowerCase();
+    if (!seen.has(lower)) {
+      seen.add(lower);
+      kept.push(tag);
+    }
+  }
+  return kept;
 }
 
 const INTERVAL_CHIPS = [
@@ -84,6 +183,7 @@ const UNSAFE_URL_SCHEME_RE = /^\s*(?:javascript|data|vbscript|file):/i;
 
 function titleFromSlug(slug: string): string {
   return slug
+    .replace(/-\d{6,}$/, '')
     .split('-')
     .filter(Boolean)
     .map((word) => word.charAt(0).toUpperCase() + word.slice(1))
@@ -93,14 +193,20 @@ function titleFromSlug(slug: string): string {
 export function QuickLogBar({
   problems,
   leetcodeIndex,
+  gfgIndex,
   today,
   focusSignal,
   onLogProblem,
   onSelectProblem,
   onNotify,
 }: QuickLogBarProps) {
+  const activeGfgIndex = gfgIndex ?? EMPTY_GFG_INDEX;
+  const [platform, setPlatform] = useState<ProblemPlatform>('leetcode');
+  const [includeGfgCompanies, setIncludeGfgCompanies] = useState<boolean>(
+    readSavedIncludeGfgCompanies,
+  );
   const [query, setQuery] = useState('');
-  const [selectedMeta, setSelectedMeta] = useState<LeetCodeProblemMeta | null>(null);
+  const [selectedMeta, setSelectedMeta] = useState<SelectedCatalogMeta | null>(null);
   const [dropdownOpen, setDropdownOpen] = useState(false);
   const [highlightIdx, setHighlightIdx] = useState(0);
 
@@ -135,9 +241,11 @@ export function QuickLogBar({
   const comboRef = useRef<HTMLDivElement>(null);
   const dateSolvedTouchedRef = useRef(false);
   const autofilledFromIndexRef = useRef(false);
+  const autoCompanyTagsRef = useRef<string[]>([]);
   const searchInputId = useId();
   const listboxId = useId();
   const triggerInputId = useId();
+  const difficultyId = useId();
   const dateSolvedId = useId();
   const urlInputId = useId();
   const urlErrorId = useId();
@@ -174,32 +282,54 @@ export function QuickLogBar({
     return () => document.removeEventListener('mousedown', handlePointerDown);
   }, [dropdownOpen]);
 
-  const suggestions = useMemo(() => {
+  const suggestions = useMemo<SelectedCatalogMeta[]>(() => {
     const trimmed = query.trim();
     if (!trimmed) return [];
-    return leetcodeIndex.search(trimmed, 8);
-  }, [leetcodeIndex, query]);
+    if (platform === 'gfg') {
+      return activeGfgIndex
+        .search(trimmed, { limit: 8, includeCompanies: includeGfgCompanies })
+        .map((meta) => ({ platform: 'gfg' as const, meta }));
+    }
+    return leetcodeIndex
+      .search(trimmed, 8)
+      .map((meta) => ({ platform: 'leetcode' as const, meta }));
+  }, [platform, activeGfgIndex, leetcodeIndex, query, includeGfgCompanies]);
 
   useEffect(() => {
     setHighlightIdx(0);
-  }, [query, dropdownOpen]);
+  }, [query, dropdownOpen, platform]);
 
   // Resolved identity for duplicate checking & submission
-  const parsedUrlFromQuery = useMemo(
+  const parsedGfgUrlFromQuery = useMemo(
+    () => activeGfgIndex.parseUrl(query),
+    [activeGfgIndex, query],
+  );
+  const parsedLcUrlFromQuery = useMemo(
     () => leetcodeIndex.parseUrl(query),
     [leetcodeIndex, query],
   );
 
   const resolvedTitle = useMemo(() => {
-    if (selectedMeta) return selectedMeta.title;
+    if (selectedMeta) return selectedMeta.meta.title;
     const trimmed = query.trim();
     if (!trimmed) return '';
-    if (parsedUrlFromQuery) {
-      const fromIndex = leetcodeIndex.findBySlug(parsedUrlFromQuery.slug);
-      return fromIndex ? fromIndex.title : titleFromSlug(parsedUrlFromQuery.slug);
+    if (parsedGfgUrlFromQuery) {
+      const fromIndex = activeGfgIndex.findBySlug(parsedGfgUrlFromQuery.slug);
+      return fromIndex ? fromIndex.title : titleFromSlug(parsedGfgUrlFromQuery.slug);
+    }
+    if (parsedLcUrlFromQuery) {
+      const fromIndex = leetcodeIndex.findBySlug(parsedLcUrlFromQuery.slug);
+      return fromIndex ? fromIndex.title : titleFromSlug(parsedLcUrlFromQuery.slug);
     }
     return trimmed;
-  }, [selectedMeta, query, parsedUrlFromQuery, leetcodeIndex]);
+  }, [
+    selectedMeta,
+    query,
+    parsedGfgUrlFromQuery,
+    parsedLcUrlFromQuery,
+    activeGfgIndex,
+    leetcodeIndex,
+  ]);
 
   const urlValidationError = useMemo(() => {
     const trimmedCustom = customUrl.trim();
@@ -216,23 +346,45 @@ export function QuickLogBar({
     if (customUrl.trim()) {
       return getSafeExternalUrl(customUrl.trim()) ?? '';
     }
-    if (selectedMeta) return buildLeetCodeUrl(selectedMeta.slug);
-    if (parsedUrlFromQuery) return buildLeetCodeUrl(parsedUrlFromQuery.slug);
+    if (selectedMeta) {
+      return selectedMeta.platform === 'gfg'
+        ? buildGfgUrl(selectedMeta.meta.slug)
+        : buildLeetCodeUrl(selectedMeta.meta.slug);
+    }
+    if (parsedGfgUrlFromQuery) return buildGfgUrl(parsedGfgUrlFromQuery.slug);
+    if (parsedLcUrlFromQuery) return buildLeetCodeUrl(parsedLcUrlFromQuery.slug);
     if (/^https?:\/\//i.test(query.trim())) {
       return getSafeExternalUrl(query.trim()) ?? '';
     }
     return '';
-  }, [customUrl, selectedMeta, parsedUrlFromQuery, query]);
+  }, [
+    customUrl,
+    selectedMeta,
+    parsedGfgUrlFromQuery,
+    parsedLcUrlFromQuery,
+    query,
+  ]);
 
   const duplicateMatch = useMemo(() => {
     if (!resolvedTitle && !selectedMeta && !resolvedUrl) return undefined;
     return matchDuplicateProblem(problems, {
-      leetcodeNumber: selectedMeta?.id,
-      slug: selectedMeta?.slug ?? parsedUrlFromQuery?.slug,
+      leetcodeNumber:
+        selectedMeta?.platform === 'leetcode' ? selectedMeta.meta.id : undefined,
+      slug:
+        selectedMeta?.meta.slug ??
+        parsedGfgUrlFromQuery?.slug ??
+        parsedLcUrlFromQuery?.slug,
       url: resolvedUrl || undefined,
       title: resolvedTitle || undefined,
     });
-  }, [problems, selectedMeta, parsedUrlFromQuery, resolvedUrl, resolvedTitle]);
+  }, [
+    problems,
+    selectedMeta,
+    parsedGfgUrlFromQuery,
+    parsedLcUrlFromQuery,
+    resolvedUrl,
+    resolvedTitle,
+  ]);
 
   const autoSuggestion = useMemo(
     () => suggestInitialInterval(solveMode, confidence),
@@ -279,8 +431,18 @@ export function QuickLogBar({
     today,
   ]);
 
+  const clearAutoCompanyTags = () => {
+    const prevAuto = autoCompanyTagsRef.current;
+    if (prevAuto.length > 0) {
+      setCustomTags((curr) => syncCompanyTags(curr, prevAuto, []));
+      autoCompanyTagsRef.current = [];
+    }
+  };
+
   const applyLeetCodeMeta = (meta: LeetCodeProblemMeta) => {
-    setSelectedMeta(meta);
+    clearAutoCompanyTags();
+    setPlatform('leetcode');
+    setSelectedMeta({ platform: 'leetcode', meta });
     setQuery(`#${meta.id} ${meta.title}`);
     setDifficulty(meta.difficulty);
     setCustomUrl(buildLeetCodeUrl(meta.slug));
@@ -290,22 +452,105 @@ export function QuickLogBar({
     setDropdownOpen(false);
   };
 
+  const applyGfgMeta = (meta: GfgProblemMeta, queryHint = query) => {
+    setPlatform('gfg');
+    setSelectedMeta({ platform: 'gfg', meta });
+    setQuery(meta.title);
+    setDifficulty(meta.difficulty);
+    setCustomUrl(buildGfgUrl(meta.slug));
+    const mapped = mapLeetCodeTopicsToDsaTopics(meta.topics, 3);
+    setTopics(mapped);
+
+    const prevAuto = autoCompanyTagsRef.current;
+    const nextAuto = includeGfgCompanies
+      ? pickGfgCompanyTags(meta.companies, queryHint)
+      : [];
+    if (prevAuto.length > 0 || nextAuto.length > 0) {
+      setCustomTags((curr) => syncCompanyTags(curr, prevAuto, nextAuto));
+      autoCompanyTagsRef.current = nextAuto;
+    }
+
+    autofilledFromIndexRef.current = true;
+    setDropdownOpen(false);
+  };
+
+  const applySelectedEntry = (entry: SelectedCatalogMeta) => {
+    if (entry.platform === 'gfg') {
+      applyGfgMeta(entry.meta);
+    } else {
+      applyLeetCodeMeta(entry.meta);
+    }
+  };
+
+  const handlePlatformChange = (nextPlatform: ProblemPlatform) => {
+    if (nextPlatform === platform) return;
+    setPlatform(nextPlatform);
+    if (selectedMeta && selectedMeta.platform !== nextPlatform) {
+      const shouldResetAutofill = autofilledFromIndexRef.current;
+      setSelectedMeta(null);
+      setCustomUrl('');
+      clearAutoCompanyTags();
+      if (shouldResetAutofill) {
+        setTopics([]);
+        setDifficulty('Medium');
+        autofilledFromIndexRef.current = false;
+      }
+    }
+    setDropdownOpen(query.trim().length > 0);
+  };
+
+  const handleToggleGfgCompanies = () => {
+    const next = !includeGfgCompanies;
+    setIncludeGfgCompanies(next);
+    writeSavedIncludeGfgCompanies(next);
+
+    if (selectedMeta?.platform === 'gfg') {
+      const prevAuto = autoCompanyTagsRef.current;
+      const nextAuto = next
+        ? pickGfgCompanyTags(selectedMeta.meta.companies, query)
+        : [];
+      setCustomTags((curr) => syncCompanyTags(curr, prevAuto, nextAuto));
+      autoCompanyTagsRef.current = nextAuto;
+    } else if (!next) {
+      clearAutoCompanyTags();
+    }
+  };
+
   const handleQueryChange = (nextVal: string) => {
     setQuery(nextVal);
     if (selectedMeta) {
       setSelectedMeta(null);
       setCustomUrl('');
+      clearAutoCompanyTags();
       autofilledFromIndexRef.current = false;
     }
-    const parsed = leetcodeIndex.parseUrl(nextVal);
-    if (parsed) {
-      const matched = leetcodeIndex.findBySlug(parsed.slug);
+
+    const parsedGfg = activeGfgIndex.parseUrl(nextVal);
+    if (parsedGfg) {
+      setPlatform('gfg');
+      const matched = activeGfgIndex.findBySlug(parsedGfg.slug);
+      if (matched) {
+        applyGfgMeta(matched, '');
+        return;
+      }
+      setCustomUrl(buildGfgUrl(parsedGfg.slug));
+      setDropdownOpen(false);
+      return;
+    }
+
+    const parsedLc = leetcodeIndex.parseUrl(nextVal);
+    if (parsedLc) {
+      setPlatform('leetcode');
+      const matched = leetcodeIndex.findBySlug(parsedLc.slug);
       if (matched) {
         applyLeetCodeMeta(matched);
         return;
       }
-      setCustomUrl(buildLeetCodeUrl(parsed.slug));
+      setCustomUrl(buildLeetCodeUrl(parsedLc.slug));
+      setDropdownOpen(false);
+      return;
     }
+
     setDropdownOpen(nextVal.trim().length > 0);
   };
 
@@ -313,6 +558,7 @@ export function QuickLogBar({
     setQuery('');
     setSelectedMeta(null);
     autofilledFromIndexRef.current = false;
+    autoCompanyTagsRef.current = [];
     dateSolvedTouchedRef.current = false;
     setDropdownOpen(false);
     setDifficulty('Medium');
@@ -362,14 +608,18 @@ export function QuickLogBar({
           : undefined;
 
     const payload: LogProblemInput = {
-      ...(selectedMeta
+      ...(selectedMeta?.platform === 'leetcode'
         ? {
-            leetcodeNumber: selectedMeta.id,
-            slug: selectedMeta.slug,
+            leetcodeNumber: selectedMeta.meta.id,
+            slug: selectedMeta.meta.slug,
           }
-        : parsedUrlFromQuery
-          ? { slug: parsedUrlFromQuery.slug }
-          : {}),
+        : selectedMeta?.platform === 'gfg'
+          ? { slug: selectedMeta.meta.slug }
+          : parsedGfgUrlFromQuery
+            ? { slug: parsedGfgUrlFromQuery.slug }
+            : parsedLcUrlFromQuery
+              ? { slug: parsedLcUrlFromQuery.slug }
+              : {}),
       title: finalTitle,
       url: resolvedUrl,
       difficulty,
@@ -408,7 +658,9 @@ export function QuickLogBar({
           const prefix =
             merged.problem.leetcodeNumber !== undefined
               ? `LC ${merged.problem.leetcodeNumber} · `
-              : '';
+              : isGfgProblemUrl(merged.problem.url)
+                ? 'GFG · '
+                : '';
           onNotify(
             `Logged revisit for ${prefix}${merged.problem.title} — next ${formatShortDate(merged.problem.nextRevisionDate)}`,
             'success',
@@ -421,7 +673,9 @@ export function QuickLogBar({
       const prefix =
         result.problem.leetcodeNumber !== undefined
           ? `LC ${result.problem.leetcodeNumber} · `
-          : '';
+          : isGfgProblemUrl(result.problem.url)
+            ? 'GFG · '
+            : '';
       const nextLabel = formatShortDate(result.problem.nextRevisionDate);
 
       if (result.status === 'revisited') {
@@ -469,7 +723,7 @@ export function QuickLogBar({
       setHighlightIdx((prev) => (prev - 1 + suggestions.length) % suggestions.length);
     } else if (event.key === 'Enter' && suggestions[highlightIdx]) {
       event.preventDefault();
-      applyLeetCodeMeta(suggestions[highlightIdx]);
+      applySelectedEntry(suggestions[highlightIdx]);
     } else if (event.key === 'Escape') {
       event.preventDefault();
       setDropdownOpen(false);
@@ -491,10 +745,10 @@ export function QuickLogBar({
     >
       {/* Row 1: Primary <15s Capture Strip */}
       <div className="flex flex-wrap items-center gap-2">
-        {/* Search / LC Autocomplete / URL Input */}
+        {/* Search / LC & GFG Autocomplete / URL Input */}
         <div ref={comboRef} className="relative flex-1 min-w-[220px]">
           <label htmlFor={searchInputId} className="visually-hidden">
-            Log LeetCode number, problem title, or URL
+            Log LeetCode or GFG problem number, title, or URL
           </label>
           <Search
             size={14}
@@ -518,7 +772,13 @@ export function QuickLogBar({
             onBlur={() => setInputFocused(false)}
             onChange={(e) => handleQueryChange(e.target.value)}
             onKeyDown={handleComboKeyDown}
-            placeholder="Log LC #560, title, or paste leetcode.com URL…"
+            placeholder={
+              platform === 'gfg'
+                ? includeGfgCompanies
+                  ? 'Log GFG title, company, or paste geeksforgeeks.org URL…'
+                  : 'Log GFG title or paste geeksforgeeks.org URL…'
+                : 'Log LC #560, title, or paste leetcode.com URL…'
+            }
             className="field-control !pl-8 !pr-9"
           />
 
@@ -531,6 +791,7 @@ export function QuickLogBar({
                 setQuery('');
                 setSelectedMeta(null);
                 setCustomUrl('');
+                clearAutoCompanyTags();
                 setDropdownOpen(false);
                 if (shouldResetAutofill) {
                   setTopics([]);
@@ -561,27 +822,39 @@ export function QuickLogBar({
             >
               {suggestions.length === 0 ? (
                 <li className="px-3 py-2 text-[12px] text-[var(--text-muted)]">
-                  No LeetCode index match — press Save to log &ldquo;{resolvedTitle}&rdquo; manually.
+                  No {platform === 'gfg' ? 'GFG' : 'LeetCode'} index match — press Save to log &ldquo;{resolvedTitle}&rdquo; manually.
                 </li>
               ) : (
-                suggestions.map((item, idx) => {
+                suggestions.map((entry, idx) => {
                   const active = idx === highlightIdx;
+                  const item = entry.meta;
+                  const isGfg = entry.platform === 'gfg';
                   const alreadyLogged = Boolean(
                     matchDuplicateProblem(problems, {
-                      leetcodeNumber: item.id,
+                      leetcodeNumber: isGfg ? undefined : item.id,
                       slug: item.slug,
+                      url: isGfg ? buildGfgUrl(item.slug) : buildLeetCodeUrl(item.slug),
                       title: item.title,
                     }),
                   );
+                  const previewCompanies =
+                    isGfg && includeGfgCompanies && entry.meta.companies?.length
+                      ? entry.meta.companies.slice(0, 3)
+                      : [];
+                  const extraCompaniesCount =
+                    isGfg && includeGfgCompanies && entry.meta.companies?.length
+                      ? Math.max(0, entry.meta.companies.length - previewCompanies.length)
+                      : 0;
+
                   return (
                     <li
-                      key={item.id}
+                      key={`${entry.platform}-${item.id}-${item.slug}`}
                       role="option"
                       aria-selected={active}
                       onMouseEnter={() => setHighlightIdx(idx)}
                       onMouseDown={(e) => {
                         e.preventDefault();
-                        applyLeetCodeMeta(item);
+                        applySelectedEntry(entry);
                       }}
                       className={`flex items-center justify-between gap-2 px-2.5 py-1.5 text-[12px] cursor-pointer ${
                         active
@@ -589,19 +862,33 @@ export function QuickLogBar({
                           : 'text-[var(--text-secondary)]'
                       }`}
                     >
-                      <span className="flex items-center gap-2 min-w-0">
-                        <span className="font-mono-tabular text-[11px] text-[var(--text-muted)] w-11 shrink-0">
-                          #{item.id}
+                      <span className="flex items-start gap-2 min-w-0">
+                        <span className="font-mono-tabular text-[11px] text-[var(--text-muted)] w-11 shrink-0 pt-[1px]">
+                          {isGfg ? 'GFG' : `#${item.id}`}
                         </span>
-                        <span className="truncate text-[var(--text-primary)] font-medium">
-                          {item.title}
+                        <span className="flex flex-col min-w-0">
+                          <span className="truncate text-[var(--text-primary)] font-medium">
+                            {item.title}
+                          </span>
+                          {previewCompanies.length > 0 && (
+                            <span className="truncate text-[10px] text-[var(--text-muted)]">
+                              {previewCompanies.join(', ')}
+                              {extraCompaniesCount > 0 ? ` +${extraCompaniesCount}` : ''}
+                            </span>
+                          )}
                         </span>
                       </span>
                       <span className="flex items-center gap-1.5 shrink-0">
                         {alreadyLogged && (
                           <span className="tag tag-accent">In Library</span>
                         )}
-                        <DifficultyTag difficulty={item.difficulty} compact />
+                        {isGfg && entry.meta.gfgDifficulty === 'Basic' ? (
+                          <span className="tag tag-easy" aria-label="Difficulty: Basic">
+                            Basic
+                          </span>
+                        ) : (
+                          <DifficultyTag difficulty={item.difficulty} compact />
+                        )}
                       </span>
                     </li>
                   );
@@ -611,17 +898,38 @@ export function QuickLogBar({
           )}
         </div>
 
-        {/* Difficulty Select */}
+        {/* Platform Selector (LeetCode / GFG) */}
         <select
-          aria-label="Difficulty"
-          value={difficulty}
-          onChange={(e) => setDifficulty(e.target.value as Difficulty)}
-          className="field-control !w-[92px] shrink-0 text-[12px]"
+          aria-label="Platform"
+          value={platform}
+          onChange={(e) => handlePlatformChange(e.target.value as ProblemPlatform)}
+          className="field-control !w-[104px] shrink-0 text-[12px]"
         >
-          <option value="Easy">Easy</option>
-          <option value="Medium">Medium</option>
-          <option value="Hard">Hard</option>
+          <option value="leetcode">LeetCode</option>
+          <option value="gfg">GFG</option>
         </select>
+
+        {/* GFG Company Tag Toggle */}
+        {platform === 'gfg' && (
+          <button
+            type="button"
+            aria-pressed={includeGfgCompanies}
+            onClick={handleToggleGfgCompanies}
+            title={
+              includeGfgCompanies
+                ? 'GFG company tags enabled for search & auto-tagging'
+                : 'GFG company tags disabled'
+            }
+            className={`btn btn-sm shrink-0 !px-2 text-[12px] ${
+              includeGfgCompanies
+                ? '!bg-[var(--accent-subtle)] !border-[var(--accent-border)] !text-[var(--accent-text)]'
+                : 'text-[var(--text-secondary)]'
+            }`}
+          >
+            <Building2 size={12} strokeWidth={1.75} aria-hidden="true" />
+            <span>Companies</span>
+          </button>
+        )}
 
         {/* Solve Mode Segmented */}
         <div
@@ -925,6 +1233,22 @@ export function QuickLogBar({
           <div className="flex flex-col gap-2.5">
             <div className="grid grid-cols-2 gap-2">
               <div>
+                <label htmlFor={difficultyId} className="field-label">
+                  Difficulty
+                </label>
+                <select
+                  id={difficultyId}
+                  aria-label="Difficulty"
+                  value={difficulty}
+                  onChange={(e) => setDifficulty(e.target.value as Difficulty)}
+                  className="field-control field-control-sm"
+                >
+                  <option value="Easy">Easy</option>
+                  <option value="Medium">Medium</option>
+                  <option value="Hard">Hard</option>
+                </select>
+              </div>
+              <div>
                 <label htmlFor={dateSolvedId} className="field-label">
                   Date Solved
                 </label>
@@ -942,24 +1266,25 @@ export function QuickLogBar({
                   className="field-control field-control-sm font-mono-tabular"
                 />
               </div>
-              <div>
-                <label htmlFor={striverId} className="field-label">
-                  Striver A2Z Step
-                </label>
-                <select
-                  id={striverId}
-                  value={striverStep ?? ''}
-                  onChange={(e) => setStriverStep(e.target.value || undefined)}
-                  className="field-control field-control-sm"
-                >
-                  <option value="">None</option>
-                  {STRIVER_A2Z_STEPS.map((step) => (
-                    <option key={step.id} value={step.label}>
-                      {step.shortLabel}
-                    </option>
-                  ))}
-                </select>
-              </div>
+            </div>
+
+            <div>
+              <label htmlFor={striverId} className="field-label">
+                Striver A2Z Step
+              </label>
+              <select
+                id={striverId}
+                value={striverStep ?? ''}
+                onChange={(e) => setStriverStep(e.target.value || undefined)}
+                className="field-control field-control-sm"
+              >
+                <option value="">None</option>
+                {STRIVER_A2Z_STEPS.map((step) => (
+                  <option key={step.id} value={step.label}>
+                    {step.shortLabel}
+                  </option>
+                ))}
+              </select>
             </div>
 
             <div className="grid grid-cols-2 gap-2">
@@ -1004,7 +1329,11 @@ export function QuickLogBar({
                 )}
                 aria-describedby={urlValidationError ? urlErrorId : undefined}
                 onChange={(e) => setCustomUrl(e.target.value)}
-                placeholder="https://leetcode.com/problems/..."
+                placeholder={
+                  platform === 'gfg'
+                    ? 'https://www.geeksforgeeks.org/problems/...'
+                    : 'https://leetcode.com/problems/...'
+                }
                 className="field-control field-control-sm font-mono text-[12px]"
               />
             </div>

@@ -13,6 +13,7 @@ import {
   formatShortDate,
   isValidDateString,
 } from '../../lib/dateUtils';
+import { isGfgProblemUrl } from '../../lib/gfgSearch';
 import { suggestNextRevision } from '../../lib/revisionEngine';
 import { STRIVER_A2Z_STEPS } from '../../lib/taxonomy';
 import { getSafeExternalUrl } from '../../lib/urlSafety';
@@ -271,7 +272,11 @@ export function RevisionQueueRow({
           </button>
 
           <span className="font-mono-tabular text-[12px] text-[var(--text-muted)] w-[44px] shrink-0">
-            {problem.leetcodeNumber !== undefined ? `#${problem.leetcodeNumber}` : '—'}
+            {problem.leetcodeNumber !== undefined
+              ? `#${problem.leetcodeNumber}`
+              : isGfgProblemUrl(problem.url)
+                ? 'GFG'
+                : '—'}
           </span>
 
           <div className="flex flex-wrap items-center gap-x-2 gap-y-1 min-w-0 flex-1">

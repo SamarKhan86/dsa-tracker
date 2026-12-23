@@ -242,8 +242,31 @@ export function extractLeetCodeSlugFromUrl(rawUrl?: string): string | undefined 
   if (!trimmed) {
     return undefined;
   }
-  const match = trimmed.match(/leetcode\.com\/problems\/([a-z0-9-]+)/i);
+  const match = trimmed.match(/leetcode\.(?:com|cn)\/problems\/([a-z0-9-]+)/i);
   return match?.[1]?.toLowerCase();
+}
+
+export function extractGfgSlugFromUrl(rawUrl?: string): string | undefined {
+  if (!rawUrl) {
+    return undefined;
+  }
+  const trimmed = rawUrl.trim();
+  if (!trimmed) {
+    return undefined;
+  }
+  const match = trimmed.match(
+    /(?:www\.|practice\.)?geeksforgeeks\.org\/problems\/([a-z0-9-]+)/i,
+  );
+  return match?.[1]?.toLowerCase();
+}
+
+function getExplicitUrlPlatform(rawUrl?: string): 'leetcode' | 'gfg' | undefined {
+  if (!rawUrl) return undefined;
+  const trimmed = rawUrl.trim();
+  if (!trimmed) return undefined;
+  if (/leetcode\.(?:com|cn)\b/i.test(trimmed)) return 'leetcode';
+  if (/(?:www\.|practice\.)?geeksforgeeks\.org\b/i.test(trimmed)) return 'gfg';
+  return undefined;
 }
 
 export function normalizeSlug(rawSlug?: string): string | undefined {
@@ -276,6 +299,13 @@ export function normalizeProblemUrl(rawUrl?: string): string | undefined {
       const lcMatch = pathname.match(/^\/problems\/([a-z0-9-]+)/);
       if (lcMatch) {
         return `leetcode.com/problems/${lcMatch[1]}`;
+      }
+    }
+
+    if (host === 'geeksforgeeks.org' || host === 'practice.geeksforgeeks.org') {
+      const gfgMatch = pathname.match(/^\/problems\/([a-z0-9-]+)/);
+      if (gfgMatch) {
+        return `geeksforgeeks.org/problems/${gfgMatch[1]}`;
       }
     }
 
@@ -331,12 +361,21 @@ export function matchDuplicateProblem(
     }
   }
 
+  const queryPlatform = getExplicitUrlPlatform(query.url);
   const targetSlug =
-    normalizeSlug(query.slug) ?? extractLeetCodeSlugFromUrl(query.url);
+    normalizeSlug(query.slug) ??
+    extractLeetCodeSlugFromUrl(query.url) ??
+    extractGfgSlugFromUrl(query.url);
   if (targetSlug) {
     const match = candidates.find((p) => {
+      const pPlatform = getExplicitUrlPlatform(p.url);
+      if (queryPlatform && pPlatform && queryPlatform !== pPlatform) {
+        return false;
+      }
       const existingSlug =
-        normalizeSlug(p.slug) ?? extractLeetCodeSlugFromUrl(p.url);
+        normalizeSlug(p.slug) ??
+        extractLeetCodeSlugFromUrl(p.url) ??
+        extractGfgSlugFromUrl(p.url);
       return existingSlug === targetSlug;
     });
     if (match) {
@@ -356,9 +395,13 @@ export function matchDuplicateProblem(
 
   const targetTitle = normalizeProblemTitle(query.title);
   if (targetTitle) {
-    const match = candidates.find(
-      (p) => normalizeProblemTitle(p.title) === targetTitle,
-    );
+    const match = candidates.find((p) => {
+      const pPlatform = getExplicitUrlPlatform(p.url);
+      if (queryPlatform && pPlatform && queryPlatform !== pPlatform) {
+        return false;
+      }
+      return normalizeProblemTitle(p.title) === targetTitle;
+    });
     if (match) {
       return { problem: match, matchedBy: 'title' };
     }
